@@ -41,20 +41,36 @@ def load_routines(text: str) -> dict[str, Routine]:
     return out
 
 
+def rename_map(old: Routine, new: Routine) -> dict[str, str]:
+    """old name -> new name for parameters that disappeared while a new name took the same slot."""
+    old_names = {p.name.lower() for p in old.params}
+    new_names = {p.name.lower() for p in new.params}
+    out = {}
+    for op in old.params:
+        if op.name.lower() in new_names or op.position > len(new.params):
+            continue
+        cand = new.params[op.position - 1]
+        if cand.name.lower() not in old_names and compare_types(op.type, cand.type)[0] in ("same", "widen"):
+            out[op.name.lower()] = cand.name.lower()
+    return out
+
+
 def compare_params(old: Routine, new: Routine) -> list[Issue]:
     issues: list[Issue] = []
     old_by = {p.name.lower(): p for p in old.params}
     new_by = {p.name.lower(): p for p in new.params}
     last_old_pos = len(old.params)
+    renamed = rename_map(old, new)
 
     for op in old.params:
         np = new_by.get(op.name.lower())
         if np is None:
-            same_slot = new.params[op.position - 1] if op.position <= len(new.params) else None
-            if same_slot is not None and same_slot.name.lower() not in old_by:
+            if op.name.lower() in renamed:
+                target = new_by[renamed[op.name.lower()]]
                 issues.append(Issue("BREAKING", "parameter", op.name,
-                                    f"Renamed to {same_slot.name}? Callers passing {op.name} by name fail with "
-                                    f"'not a parameter for procedure'; positional callers now bind to {same_slot.name}."))
+                                    f"Renamed to {target.name}. Callers passing {op.name} by name fail with "
+                                    f"'{op.name} is not a parameter for procedure'; positional callers are unaffected. "
+                                    f"Keep the old name, or rename only after every caller is updated."))
             else:
                 issues.append(Issue("BREAKING", "parameter", op.name,
                                     "Removed. Named callers fail; positional callers shift every later argument."))
@@ -81,19 +97,21 @@ def compare_params(old: Routine, new: Routine) -> list[Issue]:
             issues.append(Issue("BREAKING", "parameter", op.name, "READONLY (table-valued parameter) changed."))
 
     # Order of surviving parameters
-    survivors_old = [p.name.lower() for p in old.params if p.name.lower() in new_by]
-    survivors_new = [p.name.lower() for p in new.params if p.name.lower() in old_by]
+    survivors_old = [renamed.get(p.name.lower(), p.name.lower()) for p in old.params
+                     if p.name.lower() in new_by or p.name.lower() in renamed]
+    survivors_new = [p.name.lower() for p in new.params if p.name.lower() in old_by or p.name.lower() in renamed.values()]
     if survivors_old != survivors_new:
         issues.append(Issue("BREAKING", "parameter", "order",
-                            f"Parameter order changed ({', '.join(old_by[n].name for n in survivors_old)} -> "
+                            f"Parameter order changed ({', '.join(new_by[n].name for n in survivors_old)} -> "
                             f"{', '.join(new_by[n].name for n in survivors_new)}). Positional callers bind values to the wrong parameters."))
 
     for np in new.params:
-        if np.name.lower() in old_by:
+        if np.name.lower() in old_by or np.name.lower() in renamed.values():
             continue
         if np.default is None and not np.output:
             issues.append(Issue("BREAKING", "parameter", np.name, "New required parameter (no default). Every existing caller fails until updated."))
-        elif np.position <= last_old_pos and any(p.name.lower() in old_by for p in new.params[np.position:]):
+        elif np.position <= last_old_pos and any(p.name.lower() in old_by or p.name.lower() in renamed.values()
+                                                 for p in new.params[np.position:]):
             issues.append(Issue("BREAKING", "parameter", np.name,
                                 f"New optional parameter inserted at position {np.position}, before existing parameters. "
                                 "Positional callers shift; append new parameters at the end instead."))
@@ -142,22 +160,28 @@ def check_call_sites(proc: str, new: Routine, old: Routine, repo: Path) -> list[
     issues = []
     new_names = {p.name.lower() for p in new.params}
     required = {p.name.lower() for p in new.params if p.default is None and not p.output}
-    old_order = [p.name.lower() for p in old.params]
+    renamed = rename_map(old, new)
+    old_order = [renamed.get(p.name.lower(), p.name.lower()) for p in old.params]  # where each old slot's value now lands
     new_order = [p.name.lower() for p in new.params]
+    new_by_name = {p.name.lower(): p.name for p in new.params}
+    new_by_name.update({p.name.lower(): p.name for p in old.params if p.name.lower() not in new_by_name})
     for r in refs:
         loc = f"{r.file}:{r.line}"
         if r.kind not in ("procedure-call", "sql-exec", "raw-sql", "orm-raw-sql"):
             continue
         if r.kind == "sql-exec" and r.enclosing and short_key(r.enclosing) == short_key(proc):
             continue
-        named = {a.lower() if a.startswith("@") else "@" + a.lower() for a in r.named_args}
+        named = {("@" + a.lstrip("@")).lower(): "@" + a.lstrip("@") for a in r.named_args}
+        display = {p.name.lower(): p.name for p in new.params + old.params}
         if r.binding in ("named", "mixed") and named:
             unknown = sorted(a for a in named if a not in new_names)
             missing = sorted(a for a in required if a not in named) if r.binding == "named" else []
             for a in unknown:
-                issues.append(Issue("BREAKING", "call-site", a, f"Passes {a}, which the new procedure does not declare.", loc))
+                hint = f" (renamed to {display[renamed[a]]})" if a in renamed else ""
+                issues.append(Issue("BREAKING", "call-site", display.get(a, named[a]),
+                                    f"Passes {display.get(a, named[a])}, which the new procedure does not declare{hint}.", loc))
             for a in missing:
-                issues.append(Issue("BREAKING", "call-site", a, f"Does not pass {a}, which is now required.", loc))
+                issues.append(Issue("BREAKING", "call-site", display.get(a, a), f"Does not pass {display.get(a, a)}, which is now required.", loc))
             if not unknown and not missing:
                 issues.append(Issue("INFO", "call-site", proc, "Named arguments match the new signature.", loc))
         elif r.binding == "positional" and r.positional_args is not None:
@@ -168,7 +192,7 @@ def check_call_sites(proc: str, new: Routine, old: Routine, repo: Path) -> list[
                 issues.append(Issue("BREAKING", "call-site", proc,
                                     f"Positional call with {n_args} argument(s): position(s) now map to "
                                     f"{', '.join(new.params[i].name for i in range(n_args))} instead of "
-                                    f"{', '.join(old.params[i].name for i in range(min(n_args, len(old.params))))}.", loc))
+                                    f"{', '.join(new_by_name[old_order[i]] for i in range(min(n_args, len(old_order))))}.", loc))
             missing = [p.name for p in new.params[n_args:] if p.default is None and not p.output]
             if missing:
                 issues.append(Issue("BREAKING", "call-site", proc, f"Positional call omits required {', '.join(missing)}.", loc))

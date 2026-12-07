@@ -16,8 +16,34 @@ Impact analysis across your application code · stored procedure contract checks
 
 ---
 
+## See it in action
+
+<p align="center">
+  <img src="docs/demo/demo.gif" alt="Animated terminal demo: a stored procedure parameter rename, the C# and Node.js call sites it breaks, the compatibility report and the generated release and rollback plan" width="900">
+</p>
+
+A real run on the sample app bundled with this repo. Nothing was edited except line wrapping. A release renames `@From` to `@FromDate` and `@Status` to `@StatusCode` in `dbo.usp_GetInvoices`, and appends a new `@BranchId` parameter:
+
+1. **The change:** the procedure diff.
+2. **Impact:** `find_dependencies.py` finds the Dapper call in C# and the `mssql` call in Node.js, plus two call sites whose procedure name is only known at runtime.
+3. **Compatibility:** `proc_compat.py` shows the C# caller still passing `@From` and the Node.js and SQL callers still passing `@Status`, so all three break. The Java, MyBatis and Python callers pass arguments by position, so the renames don't affect them, and appending `@BranchId` is safe.
+4. **Plan:** `migration_plan.py` marks the procedure change HIGH risk, splits the release (add the column now, change the procedure once callers are updated) and writes a rollback that restores the previous definition.
+
+<details>
+<summary>Still screenshots of each step</summary>
+
+| | |
+|---|---|
+| ![Step 1: procedure diff](docs/demo/step1.png) | ![Step 2: C# and Node.js call sites](docs/demo/step2.png) |
+| ![Step 3: compatibility report](docs/demo/step3.png) | ![Step 4: release plan and rollback](docs/demo/step4.png) |
+
+</details>
+
+To reproduce it, run `python docs/demo/render_demo.py --print`. Without `--print` it also regenerates the GIF (requires Pillow).
+
 ## Contents
 
+- [See it in action](#see-it-in-action)
 - [Why](#why)
 - [Features](#features)
 - [Quick start](#quick-start)
@@ -224,7 +250,8 @@ Deeper guidance lives in [`references/`](skills/sql-change-guardian/references/)
 │   ├── fixtures/dialects/             # annotated real-world SQL per dialect
 │   ├── fixtures/app/                  # sample C#, Java, MyBatis, Node, Prisma, Python, SQL callers
 │   ├── fixtures/sqlserver/            # procedure versions, schema snapshots, migration
-│   └── test_*.py                      # 100+ unit, golden and CLI tests
+│   └── test_*.py                      # 105 unit, golden and CLI tests
+├── docs/demo/                         # demo scenario, GIF, screenshots and the script that renders them
 ├── examples/                          # worked review scenarios
 └── .github/workflows/tests.yml        # CI: Python 3.9 / 3.11 / 3.13 + optional tools job
 ```

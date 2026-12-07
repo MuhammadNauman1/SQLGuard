@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+- README demo: animated GIF and step screenshots of a real run (parameter rename -> C#/Node.js call sites -> compatibility report -> release plan and rollback), reproducible with `docs/demo/render_demo.py`.
+- `proc_compat.py`: a renamed parameter is reported once (no longer also as an inserted parameter); positional callers are correctly treated as unaffected by renames; call-site messages keep the parameter's original casing and name the new parameter.
+- `migration_plan.py --format text`: compact terminal view of steps, contract breaks, release sequencing and rollback location.
+
 ## 0.3.0
 - **Dependency discovery** (`find_dependencies.py`): callers of tables, views, procedures and columns across C#/VB.NET (ADO.NET, Dapper, EF Core/EF6), Java/Kotlin (JDBC, Spring, JPA, MyBatis), Node.js/TypeScript (mssql, Knex, Sequelize, TypeORM, Prisma), Python (DB-API, pyodbc, SQLAlchemy, Django) and SQL scripts; call-site argument binding (named/positional); dynamic call sites listed as limitations; `--from-sql` to trace everything a migration touches.
 - **SQL Server procedure compatibility** (`proc_compat.py`): parameter name/order/type/size/default/OUTPUT/READONLY and result-set column comparison, checked against real call sites; `--git-base REF`; exit code 1 on breaking changes.

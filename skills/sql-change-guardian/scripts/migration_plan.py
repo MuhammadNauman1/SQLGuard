@@ -572,6 +572,30 @@ def render_markdown(title: str, steps: list[Step], d: str, before_given: bool, f
     return "\n".join(out) + "\n"
 
 
+def render_text(title: str, steps: list[Step], d: str, rollback_file: Path | None) -> str:
+    """Compact terminal view: steps, key notes, release split and rollback location."""
+    irreversible = sum(1 for s in steps if s.reversible == "no")
+    out = [f"Migration plan: {title}   risk {overall_risk(steps)}   {len(steps)} step(s)   "
+           f"{irreversible} not reversible   dialect {d}", "",
+           f"  {'#':>2}  {'RISK':<7}{'PHASE':<10}{'REVERSIBLE':<12}CHANGE"]
+    for s in steps:
+        out.append(f"  {s.number:>2}  {s.risk:<7}{s.phase:<10}{s.reversible:<12}{s.summary}")
+        for n in s.notes:
+            if n.startswith("Contract break") or s.risk == "HIGH" and not n.startswith(("Run ", "Rollback discards", "May rewrite")):
+                out.append(f"      ! {n}")
+    expand = [s for s in steps if s.phase in ("expand", "migrate")]
+    contract = [s for s in steps if s.phase == "contract"]
+    if expand and contract:
+        out += ["", "Release sequencing (old and new app versions may overlap):",
+                f"  Release N    {'; '.join(s.summary for s in expand)}",
+                "  then         deploy and verify application code that uses the new shape",
+                f"  Release N+1  {'; '.join(s.summary for s in contract)}"]
+    checks = sum(len(s.prechecks) for s in steps)
+    out += ["", "Pre-deployment checks: " + (f"{checks} (see --format markdown)" if checks else "none needed"),
+            f"Draft rollback ({len(steps)} step(s), reverse order): " + (str(rollback_file) if rollback_file else "use --rollback-out FILE")]
+    return "\n".join(out) + "\n"
+
+
 def to_json(title, steps, d, forward):
     return {"migration": title, "dialect": d, "overall_risk": overall_risk(steps),
             "steps": [{"number": s.number, "line": s.action.line, "kind": s.action.kind, "object": s.action.object,
@@ -602,7 +626,7 @@ def main(argv=None) -> int:
     q.add_argument("after", type=Path, help="Schema file or folder of .sql files (after)")
     for sp in (p, q):
         sp.add_argument("--dialect", choices=("auto", "sqlserver", "postgres", "mysql", "sqlite"), default="auto")
-        sp.add_argument("--format", choices=("markdown", "json"), default="markdown")
+        sp.add_argument("--format", choices=("markdown", "json", "text"), default="markdown")
         sp.add_argument("--rollback-out", type=Path, help="Also write the draft rollback script to this file")
     q.add_argument("--forward-out", type=Path, help="Also write the draft forward script to this file")
     args = ap.parse_args(argv)
@@ -640,6 +664,8 @@ def main(argv=None) -> int:
         args.rollback_out.write_text(rollback_script(steps, d, title), encoding="utf-8")
     if args.format == "json":
         print(json.dumps(to_json(title, steps, d, forward), indent=2))
+    elif args.format == "text":
+        print(render_text(title, steps, d, args.rollback_out), end="")
     else:
         print(render_markdown(title, steps, d, before_given, forward), end="")
     return 0

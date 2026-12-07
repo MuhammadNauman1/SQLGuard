@@ -102,6 +102,17 @@ class PlanTests(unittest.TestCase):
             self.assertTrue(out_file.read_text().startswith("-- DRAFT ROLLBACK"))
 
 
+class TextFormatTests(unittest.TestCase):
+    def test_compact_text_view(self):
+        demo = Path(__file__).resolve().parents[1] / "docs" / "demo" / "db"
+        code, out, _ = run_cli(mp.main, "plan", demo / "V2026_12_10__invoice_branch.sql", "--before", demo / "schema.sql",
+                               "--before", demo / "usp_GetInvoices.sql", "--format", "text")
+        self.assertEqual(code, 0)
+        self.assertIn("risk HIGH", out)
+        self.assertIn("! Contract break: @From: Renamed to @FromDate", out)
+        self.assertIn("Release N+1  Create or alter procedure dbo.usp_GetInvoices", out)
+
+
 class DiffTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

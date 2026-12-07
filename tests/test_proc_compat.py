@@ -114,7 +114,20 @@ class FixtureAndCliTests(unittest.TestCase):
             new.write_text(V1.read_text().replace("    @Status     CHAR(1) = 'P',\n", "").replace("AND i.Status = @Status", ""), encoding="utf-8")
             code, out, _ = run_cli(pc.main, V1, new, "--repo", repo, "--format", "text")
             self.assertEqual(code, 1)
-            self.assertIn("dbo.usp_GetInvoices: BREAKING [call-site] @status: Passes @status", out)
+            self.assertIn("dbo.usp_GetInvoices: BREAKING [call-site] @Status: Passes @Status", out)
+
+    def test_rename_breaks_named_callers_only(self):
+        demo = FIXTURES.parents[1] / "docs" / "demo" / "db"
+        code, out, _ = run_cli(pc.main, demo / "usp_GetInvoices.sql", demo / "V2026_12_10__invoice_branch.sql",
+                               "--repo", FIXTURES / "app", "--format", "json")
+        self.assertEqual(code, 1)
+        found = [pc.Issue(**i) for i in json.loads(out)["dbo.usp_GetInvoices"]]
+        broken = sorted((i.location.split("/")[-1], i.subject) for i in found if i.area == "call-site" and i.severity == "BREAKING")
+        self.assertEqual(broken, [("InvoiceRepository.cs:15", "@From"), ("invoices.ts:8", "@Status"), ("usp_MonthEnd.sql:7", "@Status")])
+        ok = {i.location.split("/")[-1].split(":")[0] for i in found if i.area == "call-site" and i.severity == "INFO"}
+        self.assertTrue({"InvoiceDao.java", "InvoiceMapper.xml", "repository.py"} <= ok)  # positional: unaffected by renames
+        params = [(i.severity, i.subject) for i in found if i.area == "parameter"]
+        self.assertEqual(sorted(params), [("BREAKING", "@From"), ("BREAKING", "@Status"), ("INFO", "@BranchId")])
 
     @unittest.skipUnless(shutil.which("git"), "git not available")
     def test_git_base(self):
