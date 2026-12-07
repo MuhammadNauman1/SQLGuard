@@ -2,6 +2,7 @@
 
 ## 0.5.1
 - README: the seven-step Contoso Retail run is now the headline demo: an animated GIF of real output, a step-by-step table and full-size screenshots (no collapsed sections); the dependency-graph section uses the enterprise graph; contract history explains how snapshots, release-to-release diffs and commit pinpointing work, with a screenshot.
+- README: new "Architecture and tools" section with a diagram and a table covering all seven tools (including `dependency_graph.py`, `ci_gate.py` and `contract_history.py`) and the shared modules; the Features table has a proper header row.
 - `examples/enterprise-demo/render_gif.py` records the demo GIF and `step1-7.png` from a fresh run.
 - Migration plan: an `UPDATE`/`DELETE` with no `WHERE` clause gets an explicit note on its step.
 

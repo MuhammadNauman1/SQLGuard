@@ -66,7 +66,7 @@ python examples/enterprise-demo/render_gif.py    # re-records the GIF and screen
 - [Visual dependency graph](#visual-dependency-graph)
 - [Breaking-change CI gate](#breaking-change-ci-gate) · [Contract rules](#contract-rules-shared-by-the-graph-gate-and-history)
 - [SQL contract history](#sql-contract-history)
-- [The tools](#the-tools): impact analysis, procedure compatibility, migration plans, risk scanner
+- [Architecture and tools](#architecture-and-tools): how the seven tools fit together
 - [Supported stacks](#supported-stacks)
 - [How the skill reviews a change](#how-the-skill-reviews-a-change)
 - [Safety model](#safety-model)
@@ -88,7 +88,7 @@ SQL Change Guardian gives a coding agent (Claude Code, Codex, Cursor and other A
 
 ## Features
 
-| | |
+| Capability | What it does |
 |---|---|
 | **Dependency discovery** | Finds callers of tables, views and procedures across C#, Java/Kotlin, Node.js/TypeScript, Python, ORM mappings and SQL scripts. Shows each call site's arguments and whether they're passed by name or by position, and lists dynamic call sites it can't resolve. |
 | **Procedure compatibility** | Compares two versions of a SQL Server stored procedure: parameters (name, order, type, size, default, `OUTPUT`, `READONLY`) and result-set columns. Then checks every caller it found against the new signature. |
@@ -324,9 +324,57 @@ The full report for the demo is [`06-contract-history.md`](examples/enterprise-d
 
 In this example Dan's rename reached `main` through Erin's merge commit, but it's still attributed to Dan's commit on the feature branch. It works with state-based schema folders and with ordered migration folders (`V2` is applied before `V10`).
 
-## The tools
+## Architecture and tools
 
-The remaining tools. Like the graph, gate and history above, they are standard-library Python 3.9+ scripts, and each supports `--help` and machine-readable output.
+Seven command-line tools sit on three shared modules. All of them are standard-library Python 3.9+ scripts in [`skills/sql-change-guardian/scripts/`](skills/sql-change-guardian/scripts/). Each supports `--help` and machine-readable output, and none of them connects to a database.
+
+```mermaid
+flowchart LR
+  subgraph IN[Inputs]
+    SQL[SQL files<br/>schema, procedures, migrations]
+    APP[Application code<br/>C#, Java, Node.js, Python, ORMs]
+    GIT[git history<br/>tags, commits, merge base]
+  end
+  subgraph CORE[Shared modules]
+    SS[sqlschema.py<br/>DDL and routine parser]
+    CT[contracts.py<br/>contract model and rules]
+    FD[find_dependencies.py<br/>call-site finder]
+  end
+  subgraph TOOLS[Tools]
+    G[dependency_graph.py]
+    PC[proc_compat.py]
+    GATE[ci_gate.py]
+    H[contract_history.py]
+    MP[migration_plan.py]
+    SG[sql_guard.py]
+  end
+  SQL --> SS --> CT
+  APP --> FD
+  GIT --> CT
+  CT --> GATE & H & PC & G
+  FD --> G & PC & GATE
+  SS --> MP
+  SQL --> SG
+  GATE --> CI[GitHub Action<br/>action.yml]
+```
+
+| Tool | Question it answers | Output | Docs |
+|---|---|---|---|
+| `find_dependencies.py` | Who calls or reads this object or column? | Markdown, JSON, text | [below](#find_dependenciespy-who-uses-this-object) |
+| `dependency_graph.py` | What does the change touch, across services, files, procedures and tables? | Interactive HTML, Mermaid, DOT, JSON | [Visual dependency graph](#visual-dependency-graph) |
+| `proc_compat.py` | Will this procedure change break its callers? | Markdown, JSON, text | [below](#proc_compatpy-will-this-procedure-change-break-callers) |
+| `ci_gate.py` | Should this pull request be blocked? | Exit code, job summary, annotations, JSON | [Breaking-change CI gate](#breaking-change-ci-gate) |
+| `contract_history.py` | When did a contract break, who changed it, and which release was the last compatible one? | Markdown, JSON, text, contract export | [SQL contract history](#sql-contract-history) |
+| `migration_plan.py` | How should this be released, and how is it rolled back? | Plan, forward script, draft rollback | [below](#migration_planpy-plan-diff-and-draft-rollback) |
+| `sql_guard.py` | Is anything in this SQL risky on its own? | Findings, exit code | [below](#sql_guardpy-risk-scanner) |
+
+| Shared module | Role |
+|---|---|
+| `sqlschema.py` | Splits SQL into statements and parses tables, columns, views and routine signatures (parameters, result sets) without a database. |
+| `contracts.py` | Builds the database *contract* from a folder or any git revision, diffs two contracts, and holds the rule catalogue (IDs and breaking, risky or safe levels) used by the graph, gate, history and compatibility checks. |
+| `external_checks.py` | Optional SQLGlot and SQLFluff adapters, used only when those packages are installed. |
+
+The graph, gate and history have their own sections above. The remaining four tools are described below.
 
 ### `find_dependencies.py`: who uses this object?
 
@@ -427,7 +475,7 @@ Exit codes: `0` no findings, `1` findings, `2` a path was missing or unreadable,
 
 1. **Scope and dialect.** Read the whole changed object, confirm the engine, and write down what must not change.
 2. **Impact map.** Run `find_dependencies.py` (or `dependency_graph.py` for a picture), read every call site, and state the gaps.
-3. **Correctness and compatibility.** Check parameters, result shape, NULL semantics, joins, transactions and dynamic SQL. Run `proc_compat.py` for procedures.
+3. **Correctness and compatibility.** Check parameters, result shape, NULL semantics, joins, transactions and dynamic SQL. Run `proc_compat.py` for procedures, `ci_gate.py` for the whole change, and `contract_history.py` to find when an existing break was introduced.
 4. **Migration safety.** Classify risk, sequence expand/contract, and run `migration_plan.py`.
 5. **Validation.** Run checks in proportion to risk, and only ones that are safe. Never claim a test ran when it didn't.
 6. **Smallest safe change.** Make focused patches and re-read the final diff.
@@ -467,7 +515,7 @@ Deeper guidance lives in [`references/`](skills/sql-change-guardian/references/)
 │   ├── fixtures/app/                  # sample C#, Java, MyBatis, Node, Prisma, Python, SQL callers
 │   ├── fixtures/sqlserver/            # procedure versions, schema snapshots, migration
 │   ├── history_repo.py                # builds a multi-author git history with a merged feature branch
-│   └── test_*.py                      # 158 unit, golden, git, end-to-end and CLI tests
+│   └── test_*.py                      # 159 unit, golden, git, end-to-end and CLI tests
 ├── docs/demo/                         # demo scenario, GIF, screenshots and the script that renders them
 ├── examples/
 │   ├── enterprise-demo/               # Contoso Retail: 4 services, 13 procedures, release history, breaking PR, run_demo.py
