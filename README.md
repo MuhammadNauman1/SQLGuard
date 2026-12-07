@@ -428,7 +428,7 @@ Deeper guidance lives in [`references/`](skills/sql-change-guardian/references/)
 │   ├── fixtures/app/                  # sample C#, Java, MyBatis, Node, Prisma, Python, SQL callers
 │   ├── fixtures/sqlserver/            # procedure versions, schema snapshots, migration
 │   ├── history_repo.py                # builds a multi-author git history with a merged feature branch
-│   └── test_*.py                      # 147 unit, golden, git and CLI tests
+│   └── test_*.py                      # 148 unit, golden, git and CLI tests
 ├── docs/demo/                         # demo scenario, GIF, screenshots and the script that renders them
 ├── examples/                          # worked scenarios, sqlguard.json, GitHub Actions workflow
 ├── action.yml                         # reusable GitHub Action for the CI gate

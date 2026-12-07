@@ -365,7 +365,8 @@ def main(argv=None) -> int:
     else:
         print(render_text(vs, base_label, base_commit), end="")
     on_github = os.environ.get("GITHUB_ACTIONS") == "true"
-    if args.annotations or on_github:
+    # Never mix workflow commands into JSON output unless explicitly asked: it would no longer parse.
+    if args.annotations or (on_github and args.format != "json"):
         ann = annotations(vs)
         if ann:
             print(ann)

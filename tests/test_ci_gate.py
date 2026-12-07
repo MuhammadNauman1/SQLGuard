@@ -23,6 +23,12 @@ def git(repo, *args):
 @unittest.skipUnless(GIT, "git not available")
 class GateTests(unittest.TestCase):
     def setUp(self):
+        # Isolate from the CI runner: no automatic annotations, no writes to the real job summary.
+        env = mock.patch.dict(os.environ, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+        for k in ("GITHUB_ACTIONS", "GITHUB_STEP_SUMMARY", "GITHUB_BASE_REF"):
+            os.environ.pop(k, None)
         self.tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self.tmp.name) / "app"
         shutil.copytree(FIXTURES / "app", self.repo, ignore=shutil.ignore_patterns("node_modules"))
@@ -137,6 +143,12 @@ class GateTests(unittest.TestCase):
         md = summary.read_text(encoding="utf-8")
         self.assertIn("Blocking database contract changes", md)
         self.assertIn("| `column-removed` | `dbo.Invoice` |", md)
+
+    def test_json_stays_valid_on_github_actions(self):
+        self.edit(self.tables, "    Notes       NVARCHAR(500) NULL,\n", "")
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            code, data, _ = self.gate()
+        self.assertEqual((code, data["result"]), (1, "fail"))
 
     def test_bad_base_and_bad_config(self):
         code, _, err = run_cli(ci_gate.main, "--repo", self.repo, "--base", "nope")

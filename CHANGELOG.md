@@ -7,7 +7,7 @@
 - Shared contract model and rule catalogue (`contracts.py`); `proc_compat.py` issues now carry stable rule IDs (text output shows them).
 - Fixed: columns named `Period`, `Key`, `Index`, `Check` or `Unique` were mistaken for table clauses and dropped from parsed tables (and missed by the NOT NULL scanner rule).
 - Fixed: hyphenated words (`invoice-sync`) and project manifests (`package.json`, `pom.xml`, ...) and `sqlguard.json` are no longer reported as references.
-- Sample app now has service project files and its database definitions; multi-author git history fixture with a merged feature branch; 147 tests.
+- Sample app now has service project files and its database definitions; multi-author git history fixture with a merged feature branch; 148 tests.
 
 ## 0.3.1
 - README demo: animated GIF and step screenshots of a real run (parameter rename -> C#/Node.js call sites -> compatibility report -> release plan and rollback), reproducible with `docs/demo/render_demo.py`.
