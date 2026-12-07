@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mapper namespace="com.acme.InvoiceMapper">
+  <select id="getInvoices" statementType="CALLABLE">
+    {call dbo.usp_GetInvoices(#{customerId}, #{from})}
+  </select>
+  <select id="openInvoices" resultType="map">
+    SELECT InvoiceId, Total FROM dbo.Invoice WHERE Status = 'O'
+  </select>
+</mapper>

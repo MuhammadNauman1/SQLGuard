@@ -1,7 +1,7 @@
 # Security policy
 
 ## Scope
-This project contains agent instructions and an offline heuristic scanner. The scanner does not connect to databases, execute SQL, send telemetry, or access the network.
+This project contains agent instructions and offline analysis scripts. No script connects to a database, executes SQL, sends telemetry, or accesses the network. `proc_compat.py --git-base` runs a read-only `git show`; optional SQLGlot/SQLFluff checks run locally and only when those packages are already installed.
 
 ## Reporting a vulnerability
 Please report security issues privately through GitHub's security advisory mechanism when available. Include a minimal sanitized reproduction. Do not publish credentials, customer data, production schema details, or exploit payloads in public issues.

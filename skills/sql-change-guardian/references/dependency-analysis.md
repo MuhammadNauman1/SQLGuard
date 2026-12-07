@@ -11,6 +11,20 @@ Search case-insensitively for:
 
 Use repository tools such as `rg`, `grep`, IDE references, language server references, and migration history when available. Search generated code and configuration only when present and relevant.
 
+## Automated first pass
+
+`scripts/find_dependencies.py` performs this search and classifies each hit. Read the hits it reports; do not treat its output as complete.
+
+| Stack | Recognised as a confirmed reference |
+|---|---|
+| C# / VB.NET | `CommandType.StoredProcedure`, `new SqlCommand(...)`, `CommandText =`, Dapper `Query*/Execute*`, EF Core `FromSqlRaw/ExecuteSql*/SqlQuery`, `ToTable/ToView/HasColumnName`, `[Table]/[Column]`, EF6 `MapToStoredProcedures` |
+| Java / Kotlin | `prepareCall("{call ...}")`, `SimpleJdbcCall.withProcedureName`, `@Procedure`, `@NamedStoredProcedureQuery`, `JdbcTemplate`, `createNativeQuery`, `@Query(nativeQuery = true)`, `@Table/@Column`, MyBatis XML (`statementType="CALLABLE"`, `<select>` SQL) |
+| Node.js / TypeScript | mssql/tedious `request().input(...).execute("proc")`, `.query`/`.raw`, Knex/Objection builders, Sequelize `define`/`tableName`, TypeORM `@Entity`, Prisma `@@map`/`@map`, `$queryRaw` |
+| Python | `cursor.callproc`, ODBC `{CALL ...}`, `execute`/`text()`/`read_sql`, SQLAlchemy `__tablename__`/`Table(...)`/`Column("name")`, Django `db_table`/`db_column`, `.raw()` |
+| SQL | `EXEC`/`CALL`, `FROM/JOIN/INTO/UPDATE/MERGE`, `REFERENCES`, definitions; comments ignored; enclosing procedure reported |
+
+Call-site binding matters for procedure changes: **named** callers survive reordering but break on renames; **positional** callers (`{call p(?,?)}`, `callproc(name, [a, b])`, `EXEC p 1, 2`) break when parameters are inserted or reordered. String constants holding an object name are reported as *possible* (indirect use). Runtime-built names are listed as **dynamic call sites**.
+
 ## Evidence quality
 
 Classify dependency coverage:

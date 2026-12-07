@@ -49,6 +49,10 @@ Do not suggest a one-release rename if old and new application versions may over
 - Consider concurrent/online options only when supported by exact engine/version.
 - Define how success will be measured (actual plan and representative workload).
 
+## Generated plans
+
+`scripts/migration_plan.py plan MIGRATION --before SCHEMA` (or `diff BEFORE AFTER`) produces, per statement: risk, release phase (expand / migrate / contract), reversibility, pre-deployment checks (duplicate, orphan, NULL and length checks; backups before destructive steps) and a draft rollback in reverse order. It also flags SQL Server specifics that commonly break deployments: `ALTER COLUMN` without explicit `NOT NULL` silently making a column nullable, indexes that block `ALTER COLUMN`/`DROP COLUMN`, and auto-named DEFAULT constraints that make rollbacks non-deterministic. Review its output; never run it unreviewed.
+
 ## Rollback and roll-forward
 A rollback script is not automatically safe. Ask:
 - Has new data been written that old schema cannot represent?

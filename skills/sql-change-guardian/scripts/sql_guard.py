@@ -12,6 +12,8 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 EXTENSIONS = {".sql", ".ddl", ".dml", ".psql", ".pgsql", ".mysql", ".tsql"}
 DIALECTS = ("auto", "sqlserver", "postgres", "mysql", "sqlite")
 
@@ -21,10 +23,11 @@ QNAME = rf"{IDENT}(?:\s*\.\s*{IDENT})*"
 
 # --------------------------------------------------------------------------- masking
 
-def mask_sql(text: str, dialect: str = "auto") -> str:
+def mask_sql(text: str, dialect: str = "auto", strings: bool = True) -> str:
     """Blank out comments and string-literal contents, preserving length and newlines.
 
     String delimiters are kept (``'   '``) so rules can still see that a literal exists.
+    With ``strings=False`` only comments are blanked (used for reference searches).
     Dollar-quoted PostgreSQL bodies are treated as code so rules still apply inside them.
     """
     out = list(text)
@@ -75,7 +78,8 @@ def mask_sql(text: str, dialect: str = "auto") -> str:
                         continue
                     break
                 j += 1
-            blank(i + 1, j)
+            if strings:
+                blank(i + 1, j)
             i = j + 1
         elif c in "[\"`":
             close = {"[": "]", '"': '"', "`": "`"}[c]
@@ -395,6 +399,31 @@ def _raw_vars_in_concat(seg: str, exclude: str) -> list[str]:
     return found
 
 
+def _raw_vars_in_concat_fn(seg: str, exclude: str) -> list[str]:
+    """Bare variables passed to CONCAT()/CONCAT_WS() (not wrapped in QUOTE/QUOTENAME/quote_*)."""
+    found = []
+    for m in re.finditer(r"\bCONCAT(?:_WS)?\s*\(", seg, re.I):
+        depth, start, args = 1, m.end(), []
+        k = start
+        while k < len(seg) and depth:
+            ch = seg[k]
+            if ch == "(":
+                depth += 1
+            elif ch == ")":
+                depth -= 1
+                if depth == 0:
+                    args.append(seg[start:k])
+            elif ch == "," and depth == 1:
+                args.append(seg[start:k])
+                start = k + 1
+            k += 1
+        for a in args:
+            a = a.strip()
+            if re.fullmatch(r"@?\w+", a) and a.lower() != exclude.lower() and not a.upper() in ("NULL",):
+                found.append(a)
+    return found
+
+
 def check_dynamic_sql(text, masked, path, dialect):
     findings = []
     has_literal_concat = re.compile(LIT + r"\s*" + CONCAT_OP + r"|" + CONCAT_OP + r"\s*" + LIT)
@@ -411,7 +440,7 @@ def check_dynamic_sql(text, masked, path, dialect):
             seg = rest[: stop.start() if stop else len(rest)]
             if not has_literal_concat.search(seg) and not re.search(r"\bCONCAT\s*\(", seg, re.I):
                 continue
-            raw = _raw_vars_in_concat(seg, var)
+            raw = _raw_vars_in_concat(seg, var) + _raw_vars_in_concat_fn(seg, var)
             end = m.end() + len(seg)
             if raw:
                 findings.append(_finding(path, text, m.start(), end, "HIGH", "dynamic-sql-concatenation",
@@ -509,7 +538,17 @@ def main(argv=None) -> int:
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument("--dialect", choices=DIALECTS, default="auto",
                         help="Target dialect. 'auto' guesses per file from syntax; dialect-specific rules only run when the dialect is known.")
+    parser.add_argument("--sqlglot", action="store_true", help="Also parse each file with SQLGlot if it is installed (optional)")
+    parser.add_argument("--sqlfluff", action="store_true",
+                        help="Also lint with SQLFluff if installed; uses the repository's SQLFluff config when present (optional)")
+    parser.add_argument("--require-tools", action="store_true", help="Exit 2 if a requested optional tool is not installed")
     args = parser.parse_args(argv)
+
+    tools = {}
+    if args.sqlglot or args.sqlfluff:
+        from external_checks import sqlfluff_findings, sqlglot_findings, tool_status
+        status = tool_status()
+        tools = {t: status[t] for t, on in (("sqlglot", args.sqlglot), ("sqlfluff", args.sqlfluff)) if on}
 
     findings, errors = [], []
     scanned = 0
@@ -520,16 +559,32 @@ def main(argv=None) -> int:
             errors.append(f"{path}: cannot read: {exc}")
             continue
         scanned += 1
-        findings.extend(scan_text(content, str(path), args.dialect))
+        file_findings = scan_text(content, str(path), args.dialect)
+        findings.extend(file_findings)
+        if tools:
+            effective = file_findings[0]["dialect"] if file_findings else (detect_dialect(content) if args.dialect == "auto" else args.dialect)
+            if args.sqlglot:
+                findings.extend(sqlglot_findings(content, str(path), effective) or [])
+            if args.sqlfluff:
+                findings.extend(sqlfluff_findings(content, str(path), effective) or [])
+
+    missing = [t for t, st in tools.items() if st == "not installed"]
+    if missing and args.require_tools:
+        errors.append(f"requested tool(s) not installed: {', '.join(missing)} (pip install {' '.join(missing)})")
 
     if args.format == "json":
         print(json.dumps({"scanned_files": scanned, "finding_count": len(findings),
-                          "findings": findings, "errors": errors}, indent=2))
+                          "findings": findings, "errors": errors, "tools": tools}, indent=2))
     else:
         print(f"Scanned {scanned} SQL file(s); {len(findings)} heuristic finding(s).")
         for item in findings:
             print(f"{item['file']}:{item['line']}: {item['severity']} [{item['rule']}] {item['message']}")
-        print("Note: heuristic scan only; no SQL parsing, database connection, or execution performed.")
+        for t, st in tools.items():
+            print(f"{t}: {st}" + (" - skipped" if st == "not installed" else ""))
+        if not tools:
+            print("Note: heuristic scan only; no SQL parsing, database connection, or execution performed.")
+        else:
+            print("Note: no database connection or execution performed.")
     for err in errors:
         print(f"error: {err}", file=sys.stderr)
 
@@ -539,4 +594,7 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
+    for _stream in (sys.stdout, sys.stderr):  # never crash on a console that cannot show a character
+        if hasattr(_stream, "reconfigure"):
+            _stream.reconfigure(errors="replace")
     raise SystemExit(main())

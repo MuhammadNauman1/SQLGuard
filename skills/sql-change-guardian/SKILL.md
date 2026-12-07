@@ -1,6 +1,6 @@
 ---
 name: sql-change-guardian
-description: Safely review and plan SQL changes across SQL Server, PostgreSQL, MySQL, SQLite, and application ORM code. Use when editing or reviewing stored procedures, queries, schema migrations, indexes, constraints, database scripts, or ORM-generated SQL; especially when backward compatibility, data integrity, deployment safety, or regression risk matters.
+description: Safely review and plan SQL changes across SQL Server, PostgreSQL, MySQL, SQLite, and application ORM code. Use when editing or reviewing stored procedures, queries, schema migrations, indexes, constraints, database scripts, or ORM-generated SQL; when tracing which application code calls a procedure or table; or when a migration needs a rollback plan. Especially when backward compatibility, data integrity, deployment safety, or regression risk matters.
 ---
 
 # SQL Change Guardian
@@ -35,6 +35,15 @@ For each change, inspect as applicable:
 - Permissions, ownership, schema qualification, tenant filters, soft-delete rules, and audit columns.
 - Transaction boundaries, isolation, retries, idempotency, locking, and concurrent writers.
 
+Run the dependency finder to seed the map, then read the reported call sites:
+
+```bash
+python scripts/find_dependencies.py --repo . --from-sql path/to/change.sql
+python scripts/find_dependencies.py --repo . dbo.usp_GetInvoices dbo.Invoice --column Notes
+```
+
+It covers C#/.NET (ADO.NET, Dapper, EF Core/EF6), Java/Kotlin (JDBC, Spring, JPA, MyBatis), Node.js/TypeScript (mssql, Knex, Sequelize, TypeORM, Prisma), Python (DB-API, pyodbc, SQLAlchemy, Django) and SQL scripts, and reports call-site binding (named or positional arguments). Treat its **Limitations** section (dynamic call sites, objects not found) as part of your report.
+
 Present an impact map with evidence (file and symbol/line where available). Do not describe a dependency as complete unless repository search supports that claim.
 
 ### 3. Review correctness and compatibility
@@ -46,6 +55,15 @@ Check:
 - Dynamic SQL parameterization; reject unsafe string concatenation of user-controlled values.
 - Transaction handling, error propagation, rollback behavior, retry safety, deadlock risk, and partial-failure behavior.
 - Sargability, index selectivity/order, query-plan evidence, N+1 patterns, unbounded reads, and avoidable scans. Do not prescribe an index without considering workload and existing indexes.
+
+For any changed **SQL Server stored procedure**, compare it with the previous version and check its callers:
+
+```bash
+python scripts/proc_compat.py --git-base origin/main path/to/usp_X.sql --repo .
+python scripts/proc_compat.py old/usp_X.sql new/usp_X.sql --repo .
+```
+
+It flags removed/renamed/reordered parameters, new required parameters, optional parameters inserted before existing ones, narrowed types, removed defaults, OUTPUT changes, and result-set column changes, then checks every call site found in the repository. Exit code 1 means at least one breaking change.
 
 ### 4. Assess migration and deployment safety
 Classify each migration as **low**, **medium**, or **high** risk and explain why. Consider:
@@ -60,8 +78,19 @@ Classify each migration as **low**, **medium**, or **high** risk and explain why
 
 Prefer staged, backward-compatible changes: add nullable/new structures, deploy compatible application code, backfill in batches, validate, then enforce constraints or remove old structures in a later release.
 
+Generate the step-by-step plan, pre-deployment checks and draft rollback with:
+
+```bash
+python scripts/migration_plan.py plan path/to/migration.sql --before path/to/current_schema.sql
+python scripts/migration_plan.py diff schema_before/ schema_after/ --forward-out forward.sql --rollback-out rollback.sql
+```
+
+Pass `--before` whenever the current schema is available (a schema folder, a scripted export, or `git show`), otherwise previous definitions are unknown and those rollback steps are marked MANUAL. Present its output as a draft: review every statement, never run it yourself, and state plainly which steps are NOT REVERSIBLE and need a verified backup.
+
 ### 5. Validate proportionately
 Use repository-provided tools if present (for example, SQLFluff, SQLGlot, sqlcmd, psql, migration framework checks, unit/integration tests). Inspect tool configuration first. Do not install dependencies or contact external services without permission.
+
+If SQLGlot or SQLFluff is already installed, the scanner can use them (it never installs them): `python scripts/sql_guard.py --sqlglot --sqlfluff path/`. SQLFluff uses the repository's `.sqlfluff` configuration when one exists. A parser error can be a real syntax error or syntax the tool does not support; confirm against the target engine before reporting it as a defect.
 
 Validation order:
 1. Static inspection and repository-wide reference search.
@@ -106,13 +135,15 @@ Read only the references relevant to the task:
 - [Testing and validation](references/testing.md)
 - [Finding and reporting dependencies](references/dependency-analysis.md)
 
-## Optional static scanner
+## Bundled tools
 
-The bundled scanner is a heuristic aid, not a SQL parser or proof of correctness:
+All tools are offline, standard-library Python 3.9+, never connect to a database and never execute SQL. They are heuristic aids, not proof of correctness; interpret every result in context.
 
-```bash
-python scripts/sql_guard.py path/to/change.sql
-python scripts/sql_guard.py --format json path/to/migrations/
-```
+| Tool | Use it to |
+|---|---|
+| `scripts/sql_guard.py PATH...` | Flag risky statements (destructive DDL, unscoped DML, injectable dynamic SQL, blocking changes). `--dialect`, `--format json`, optional `--sqlglot` / `--sqlfluff`. |
+| `scripts/find_dependencies.py --repo . NAME...` | Map application and SQL callers of tables, views and procedures, with call-site arguments. `--from-sql`, `--column`. |
+| `scripts/proc_compat.py OLD NEW [--repo .]` | SQL Server procedure parameter and result-set compatibility, checked against real call sites. `--git-base REF`. |
+| `scripts/migration_plan.py plan\|diff ...` | Step risk, release phase, pre-deployment checks, draft forward script (diff) and draft rollback. |
 
-Use it to surface review prompts. Interpret every finding in context; false positives and missed cases are possible.
+`scripts/` paths are relative to this skill's directory: invoke them by their full path from the project root so that `--repo .` and file arguments refer to the project being reviewed. Quote their evidence (file:line) in your report and say which tools were run.

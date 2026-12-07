@@ -26,3 +26,13 @@
 - Native engine tooling: `sqlcmd`, `psql`, `mysql`, SQLite CLI.
 
 Inspect repository conventions and installed versions before selecting commands. Do not install tools without user approval.
+
+## Bundled integration with SQLGlot and SQLFluff
+
+When either tool is already installed, `scripts/sql_guard.py --sqlglot --sqlfluff PATH` adds their results to the scan:
+
+- **SQLGlot** parses each T-SQL batch (split on `GO`) in the detected dialect and reports parse errors with line numbers.
+- **SQLFluff** uses the repository's configuration (`.sqlfluff`, `setup.cfg`, `tox.ini`, `pyproject.toml`) when present; otherwise it runs a small correctness-focused rule set (ambiguous joins/columns, `= NULL`, unused CTEs and joins) without layout or capitalisation noise.
+- Missing tools are reported as "not installed" and skipped. `--require-tools` turns that into exit code 2 for CI.
+
+Neither tool understands every vendor extension. Treat a parse error as "verify against the target engine", not as a confirmed bug.

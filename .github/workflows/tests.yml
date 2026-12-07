@@ -1,16 +1,47 @@
 name: tests
+
 on:
   push:
   pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
+
 jobs:
-  python-tests:
+  stdlib:
+    name: Python ${{ matrix.python }} (standard library only)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Unit and fixture tests
+        run: python -m unittest discover -s tests -v
+      - name: Smoke-run every tool
+        run: |
+          S=skills/sql-change-guardian/scripts
+          python $S/sql_guard.py --format json tests/fixtures/dialects || test $? -eq 1
+          python $S/find_dependencies.py --repo tests/fixtures/app --from-sql tests/fixtures/sqlserver/migrations/V2026_12_07__invoice_changes.sql > /dev/null
+          python $S/proc_compat.py tests/fixtures/sqlserver/procs/usp_GetInvoices.v1.sql tests/fixtures/sqlserver/procs/usp_GetInvoices.v2.sql --repo tests/fixtures/app > /dev/null || test $? -eq 1
+          python $S/migration_plan.py plan tests/fixtures/sqlserver/migrations/V2026_12_07__invoice_changes.sql --before tests/fixtures/sqlserver/schema/before.sql > /dev/null
+          python $S/migration_plan.py diff tests/fixtures/sqlserver/schema/before.sql tests/fixtures/sqlserver/schema/after.sql > /dev/null
+
+  optional-tools:
+    name: With SQLGlot and SQLFluff
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m unittest discover -s tests -v
-      - run: python skills/sql-change-guardian/scripts/sql_guard.py --format json tests/fixtures
-        continue-on-error: true
+      - run: python -m pip install sqlglot sqlfluff
+      - name: Tests including optional integrations
+        run: python -m unittest discover -s tests -v
+      - name: Scan fixtures with external parsers
+        run: python skills/sql-change-guardian/scripts/sql_guard.py --sqlglot --sqlfluff --require-tools tests/fixtures/dialects || test $? -eq 1

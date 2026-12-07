@@ -1,0 +1,6 @@
+model Invoice {
+  invoiceId Int     @id @map("InvoiceId")
+  remarks   String? @map("Notes")
+
+  @@map("Invoice")
+}
