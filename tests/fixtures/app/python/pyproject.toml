@@ -1,0 +1,4 @@
+[project]
+name = "billing-jobs"
+version = "0.9.0"
+dependencies = ["pyodbc", "sqlalchemy>=2"]

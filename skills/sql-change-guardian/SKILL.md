@@ -1,6 +1,6 @@
 ---
 name: sql-change-guardian
-description: Safely review and plan SQL changes across SQL Server, PostgreSQL, MySQL, SQLite, and application ORM code. Use when editing or reviewing stored procedures, queries, schema migrations, indexes, constraints, database scripts, or ORM-generated SQL; when tracing which application code calls a procedure or table; or when a migration needs a rollback plan. Especially when backward compatibility, data integrity, deployment safety, or regression risk matters.
+description: Safely review and plan SQL changes across SQL Server, PostgreSQL, MySQL, SQLite, and application ORM code. Use when editing or reviewing stored procedures, queries, schema migrations, indexes, constraints, database scripts, or ORM-generated SQL; when tracing which application code calls a procedure or table; when a migration needs a rollback plan; when setting up a CI gate for database changes; or when asking when or by whom a database contract was broken. Especially when backward compatibility, data integrity, deployment safety, or regression risk matters.
 ---
 
 # SQL Change Guardian
@@ -43,6 +43,8 @@ python scripts/find_dependencies.py --repo . dbo.usp_GetInvoices dbo.Invoice --c
 ```
 
 It covers C#/.NET (ADO.NET, Dapper, EF Core/EF6), Java/Kotlin (JDBC, Spring, JPA, MyBatis), Node.js/TypeScript (mssql, Knex, Sequelize, TypeORM, Prisma), Python (DB-API, pyodbc, SQLAlchemy, Django) and SQL scripts, and reports call-site binding (named or positional arguments). Treat its **Limitations** section (dynamic call sites, objects not found) as part of your report.
+
+When a picture helps the user, or a change touches many objects, render the graph: `python scripts/dependency_graph.py --repo . --base origin/main -o graph.html` (or `--changed-sql FILE`, `--focus NAME`, `--format mermaid` for a PR comment). Hand the user the file; do not describe every edge in prose.
 
 Present an impact map with evidence (file and symbol/line where available). Do not describe a dependency as complete unless repository search supports that claim.
 
@@ -87,6 +89,8 @@ python scripts/migration_plan.py diff schema_before/ schema_after/ --forward-out
 
 Pass `--before` whenever the current schema is available (a schema folder, a scripted export, or `git show`), otherwise previous definitions are unknown and those rollback steps are marked MANUAL. Present its output as a draft: review every statement, never run it yourself, and state plainly which steps are NOT REVERSIBLE and need a verified backup.
 
+For a whole branch, run the same checks the CI gate runs: `python scripts/ci_gate.py --base origin/main`. It diffs the contract (tables, columns, views, procedure parameters and result sets) against the merge base, checks callers, and exits 1 on configured, confirmed violations. If the user wants this enforced on every pull request, set up `sqlguard.json` and the GitHub Action (`uses: MuhammadNauman1/SQLGuard@<tag>` with `fetch-depth: 0`); propose rule levels and waivers, but leave the choice of what blocks a merge to the user. Never add a waiver without a reason and an expiry date the user agreed to.
+
 ### 5. Validate proportionately
 Use repository-provided tools if present (for example, SQLFluff, SQLGlot, sqlcmd, psql, migration framework checks, unit/integration tests). Inspect tool configuration first. Do not install dependencies or contact external services without permission.
 
@@ -111,6 +115,10 @@ When asked to implement:
 6. Run only safe, relevant checks. Report every check and its actual result.
 
 If the change is ambiguous or could cause data loss, stop before editing and ask for confirmation.
+
+### When did a contract break?
+
+For questions like "when did this procedure stop accepting @Status?" or "which release broke the invoice report?", run `python scripts/contract_history.py --repo . --object NAME` (tags by default; `--commits` for repositories without tags). Report the release and the pinpointed commit, author and date it gives, and say when a change could not be pinpointed.
 
 ## Required response format
 
@@ -145,5 +153,8 @@ All tools are offline, standard-library Python 3.9+, never connect to a database
 | `scripts/find_dependencies.py --repo . NAME...` | Map application and SQL callers of tables, views and procedures, with call-site arguments. `--from-sql`, `--column`. |
 | `scripts/proc_compat.py OLD NEW [--repo .]` | SQL Server procedure parameter and result-set compatibility, checked against real call sites. `--git-base REF`. |
 | `scripts/migration_plan.py plan\|diff ...` | Step risk, release phase, pre-deployment checks, draft forward script (diff) and draft rollback. |
+| `scripts/dependency_graph.py --repo .` | Services -> files -> procedures/views -> tables as interactive HTML, Mermaid, DOT or JSON; highlights changed objects and their dependents. |
+| `scripts/ci_gate.py --base REF` | Contract diff + caller checks for a branch; exit 1 on configured, confirmed violations; waivers with expiry; GitHub summary and annotations. |
+| `scripts/contract_history.py --repo .` | Contract changes between releases (tags/commits) with the exact commit, author and date of each breaking change. |
 
 `scripts/` paths are relative to this skill's directory: invoke them by their full path from the project root so that `--repo .` and file arguments refer to the project being reviewed. Quote their evidence (file:line) in your report and say which tools were run.

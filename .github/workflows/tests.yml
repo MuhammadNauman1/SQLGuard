@@ -35,6 +35,11 @@ jobs:
           python $S/proc_compat.py tests/fixtures/sqlserver/procs/usp_GetInvoices.v1.sql tests/fixtures/sqlserver/procs/usp_GetInvoices.v2.sql --repo tests/fixtures/app > /dev/null || test $? -eq 1
           python $S/migration_plan.py plan tests/fixtures/sqlserver/migrations/V2026_12_07__invoice_changes.sql --before tests/fixtures/sqlserver/schema/before.sql > /dev/null
           python $S/migration_plan.py diff tests/fixtures/sqlserver/schema/before.sql tests/fixtures/sqlserver/schema/after.sql > /dev/null
+          python $S/dependency_graph.py --repo tests/fixtures/app --format mermaid > /dev/null
+          python $S/dependency_graph.py --repo tests/fixtures/app --changed-sql docs/demo/db/V2026_12_10__invoice_branch.sql -o graph.html
+          python tests/history_repo.py "$RUNNER_TEMP/history" > /dev/null
+          python $S/contract_history.py --repo "$RUNNER_TEMP/history" --format text
+          python $S/ci_gate.py --base HEAD --format text   # this repository against itself: must pass
 
   optional-tools:
     name: With SQLGlot and SQLFluff

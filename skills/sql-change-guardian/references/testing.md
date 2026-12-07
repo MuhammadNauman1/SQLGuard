@@ -36,3 +36,7 @@ When either tool is already installed, `scripts/sql_guard.py --sqlglot --sqlfluf
 - Missing tools are reported as "not installed" and skipped. `--require-tools` turns that into exit code 2 for CI.
 
 Neither tool understands every vendor extension. Treat a parse error as "verify against the target engine", not as a confirmed bug.
+
+## Enforcing contracts in CI
+
+`scripts/ci_gate.py` runs the contract diff and caller checks for a branch against its merge base and exits 1 when a configured rule is violated with confirmed evidence. Configure it in `sqlguard.json` (rule levels, waivers with reason and expiry) and run it on pull requests with the repository's GitHub Action (`fetch-depth: 0` is required). `scripts/contract_history.py` answers the follow-up question: in which release, and which exact commit, a breaking change first appeared.

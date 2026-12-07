@@ -31,6 +31,63 @@ class Issue:
     subject: str
     message: str
     location: str = ""
+    rule: str = ""
+
+
+# Message prefix -> stable rule ID (the catalogue with descriptions lives in contracts.RULES).
+_RULE_PATTERNS = [
+    ("parameter", "Renamed to", "param-renamed"),
+    ("parameter", "Removed.", "param-removed"),
+    ("parameter", "Type narrowed", "param-type-narrowed"),
+    ("parameter", "Type changed", "param-type-changed"),
+    ("parameter", "Type widened", "param-type-widened"),
+    ("parameter", "Default changed", "param-default-changed"),
+    ("parameter", "Default ", "param-default-removed|param-default-added"),
+    ("parameter", "No longer OUTPUT", "param-output-removed"),
+    ("parameter", "Now OUTPUT", "param-output-added"),
+    ("parameter", "READONLY", "param-readonly-changed"),
+    ("parameter", "Parameter order changed", "param-order-changed"),
+    ("parameter", "New required parameter", "param-required-added"),
+    ("parameter", "New optional parameter inserted", "param-inserted"),
+    ("parameter", "New optional parameter appended", "param-appended"),
+    ("result-set", "Result-set count", "result-set-count-changed"),
+    ("result-set", "Uses SELECT *", "result-select-star"),
+    ("result-set", "Column(s) removed", "result-column-removed"),
+    ("result-set", "Column(s) added", "result-column-appended|result-column-inserted"),
+    ("result-set", "Column order changed", "result-column-order-changed"),
+    ("result-set", "An unnamed expression", "result-unnamed-column"),
+    ("call-site", "Passes @", "call-site-unknown-param"),
+    ("call-site", "Does not pass", "call-site-missing-required"),
+    ("call-site", "Positional call omits", "call-site-missing-required"),
+    ("call-site", "Positional call with", "call-site-positional-shift|call-site-ok"),
+    ("call-site", "Named arguments match", "call-site-ok"),
+    ("call-site", "Passes ", "call-site-too-many-args"),
+    ("call-site", "Call found", "call-site-unverified"),
+    ("call-site", "No callers found", "call-site-none-found"),
+    ("routine", "Procedure missing", "routine-removed"),
+    ("routine", "New procedure", "routine-added"),
+    ("routine", "Signature and result contract unchanged", "routine-body-changed"),
+    ("routine", "Procedure not found", "routine-unknown"),
+]
+
+
+def tag_rules(issues: list[Issue]) -> list[Issue]:
+    for i in issues:
+        if i.rule:
+            continue
+        for area, prefix, rule in _RULE_PATTERNS:
+            if i.area == area and i.message.startswith(prefix):
+                if "|" in rule:
+                    a, b = rule.split("|")
+                    if rule.startswith("param-default"):
+                        rule = a if "removed" in i.message else b
+                    elif rule.startswith("result-column"):
+                        rule = a if "at the end" in i.message else b
+                    else:
+                        rule = a if "now map" in i.message else b
+                i.rule = rule
+                break
+    return issues
 
 
 def load_routines(text: str) -> dict[str, Routine]:
@@ -207,17 +264,17 @@ def check_call_sites(proc: str, new: Routine, old: Routine, repo: Path) -> list[
 
 def compare(old: Routine | None, new: Routine | None, name: str, repo: Path | None) -> list[Issue]:
     if old is None and new is None:
-        return [Issue("WARNING", "routine", name, "Procedure not found in either definition.")]
+        return tag_rules([Issue("WARNING", "routine", name, "Procedure not found in either definition.")])
     if old is None:
-        return [Issue("INFO", "routine", name, "New procedure; no existing contract to break.")]
+        return tag_rules([Issue("INFO", "routine", name, "New procedure; no existing contract to break.")])
     if new is None:
-        return [Issue("BREAKING", "routine", name, "Procedure missing from the new definition (dropped or renamed).")]
+        return tag_rules([Issue("BREAKING", "routine", name, "Procedure missing from the new definition (dropped or renamed).")])
     issues = compare_params(old, new) + compare_results(old, new)
     if not issues and old.body_hash != new.body_hash:
         issues.append(Issue("INFO", "routine", name, "Signature and result contract unchanged; body changed. Verify behaviour with tests."))
     if repo:
         issues += check_call_sites(name, new, old, repo)
-    return sorted(issues, key=lambda i: (ORDER[i.severity], i.area, i.location, i.subject))
+    return sorted(tag_rules(issues), key=lambda i: (ORDER[i.severity], i.area, i.location, i.subject))
 
 
 def git_show(ref: str, path: Path) -> str:
@@ -296,7 +353,7 @@ def main(argv=None) -> int:
         for n, issues in results.items():
             for i in issues:
                 loc = f" ({i.location})" if i.location else ""
-                print(f"{display[n]}: {i.severity} [{i.area}] {i.subject}: {i.message}{loc}")
+                print(f"{display[n]}: {i.severity} [{i.rule or i.area}] {i.subject}: {i.message}{loc}")
     else:
         print(render_markdown(results, old_r, new_r), end="")
     return 1 if any(i.severity == "BREAKING" for v in results.values() for i in v) else 0

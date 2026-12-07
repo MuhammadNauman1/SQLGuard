@@ -4,7 +4,7 @@
 
 **An agent skill and offline toolkit for shipping SQL changes without breaking production.**
 
-Impact analysis across your application code · stored procedure contract checks · migration plans with draft rollbacks · cross-dialect risk scanning
+Impact analysis and dependency graphs · stored procedure contract checks · breaking-change CI gate · contract history across releases · migration plans with draft rollbacks
 
 [![tests](https://github.com/MuhammadNauman1/SQLGuard/actions/workflows/tests.yml/badge.svg)](https://github.com/MuhammadNauman1/SQLGuard/actions/workflows/tests.yml)
 ![Python](https://img.shields.io/badge/python-3.9%2B-3776AB)
@@ -48,6 +48,9 @@ To reproduce it, run `python docs/demo/render_demo.py --print`. Without `--print
 - [Features](#features)
 - [Quick start](#quick-start)
 - [The tools](#the-tools)
+  - [Dependency graph](#dependency_graphpy-see-what-connects-to-what)
+  - [CI gate](#ci_gatepy-block-breaking-changes-in-pull-requests)
+  - [Contract history](#contract_historypy-when-did-this-break)
 - [Supported stacks](#supported-stacks)
 - [How the skill reviews a change](#how-the-skill-reviews-a-change)
 - [Safety model](#safety-model)
@@ -74,6 +77,9 @@ SQL Change Guardian gives a coding agent (Claude Code, Codex, Cursor and other A
 | **Dependency discovery** | Finds callers of tables, views and procedures across C#, Java/Kotlin, Node.js/TypeScript, Python, ORM mappings and SQL scripts. Shows each call site's arguments and whether they're passed by name or by position, and lists dynamic call sites it can't resolve. |
 | **Procedure compatibility** | Compares two versions of a SQL Server stored procedure: parameters (name, order, type, size, default, `OUTPUT`, `READONLY`) and result-set columns. Then checks every caller it found against the new signature. |
 | **Migration plans and rollbacks** | Explains a migration step by step (risk, release phase, reversibility), generates pre-deployment checks, and writes a draft rollback in reverse order. It can also diff two schema snapshots into a draft forward script. |
+| **Visual dependency graph** | Draws services → application files → procedures/views → tables, with the reads, writes, calls and foreign keys between them. Outputs an interactive HTML page, Mermaid (renders on GitHub), Graphviz or JSON, and highlights a change together with everything that depends on it. |
+| **Breaking-change CI gate** | Fails a pull request when it breaks a configured contract rule and the evidence is confirmed: parsed definitions or confirmed call sites. Supports per-rule severity, waivers that need a reason and an expiry date, job summaries and inline annotations. Ships as a reusable GitHub Action. |
+| **Contract history** | Rebuilds the database contract at every release tag or commit and diffs them. For each breaking change it finds the exact commit, author and date, even when the change came in through a merged feature branch. |
 | **Risk scanner** | Flags destructive DDL, `UPDATE`/`DELETE` without a `WHERE` in the same statement, injectable dynamic SQL, blocking index builds, `NOLOCK`, renames and more. Ignores comments and string contents. |
 | **Optional SQLGlot and SQLFluff** | Uses them for real parsing and linting when they're already installed, and respects your `.sqlfluff` config. Skips them cleanly when they aren't. |
 | **Honest by design** | The tools never connect to a database or execute SQL. Results separate *confirmed* from *possible*, and generated SQL is always labelled a draft. |
@@ -110,11 +116,14 @@ python $S/sql_guard.py migrations/
 python $S/find_dependencies.py --repo . dbo.usp_GetInvoices
 python $S/proc_compat.py --git-base origin/main db/procs/usp_GetInvoices.sql --repo .
 python $S/migration_plan.py plan migrations/V42.sql --before db/schema/
+python $S/dependency_graph.py --repo . -o graph.html
+python $S/ci_gate.py --base origin/main
+python $S/contract_history.py --repo .
 ```
 
 ## The tools
 
-All four are standard-library Python 3.9+ scripts. Each one supports `--help` and `--format json`.
+All seven are standard-library Python 3.9+ scripts. Each one supports `--help` and machine-readable output.
 
 ### `find_dependencies.py`: who uses this object?
 
@@ -176,6 +185,170 @@ Each plan also includes:
 - **Draft rollback**: written in reverse order, restoring previous index, constraint and procedure definitions from `--before`. Steps that can't be undone are marked `NOT REVERSIBLE`.
 - **SQL Server traps**: `ALTER COLUMN` without `NOT NULL`, indexes that block `ALTER/DROP COLUMN`, auto-named `DEFAULT` constraints, and procedure contract breaks (reusing `proc_compat`).
 
+### `dependency_graph.py`: see what connects to what
+
+```bash
+python dependency_graph.py --repo . -o graph.html                       # interactive, self-contained page
+python dependency_graph.py --repo . --base origin/main -o graph.html    # highlight this branch's contract changes
+python dependency_graph.py --repo . --changed-sql migrations/V42.sql --format mermaid
+python dependency_graph.py --repo . --focus dbo.usp_GetInvoices --depth 2 --format dot | dot -Tsvg > graph.svg
+```
+
+<p align="center">
+  <img src="docs/demo/dependency-graph.png" alt="Interactive dependency graph: four services, their application files, procedures and tables. The changed procedure is outlined in red and every caller that depends on it is highlighted." width="900">
+</p>
+
+This shows the demo change, with `dbo.usp_GetInvoices` clicked. The changed procedure is red, the ten files, procedures and services that depend on it are dashed orange, and the click traces its callers and the tables it reads. Adding a nullable column to `dbo.Invoice` is a safe change, so that table isn't highlighted. Download [`docs/demo/dependency-graph.html`](docs/demo/dependency-graph.html) and open it to try it: it has search, click-to-trace, hover evidence (`file:line`) and light and dark themes, with no external scripts.
+
+- **Database edges** come from the parsed definitions: `reads`, `writes`, `calls` and `fk`.
+- **Application edges** come from `find_dependencies`. Solid edges are confirmed; dashed edges are possible.
+- **Services** come from the nearest `*.csproj`, `package.json`, `pom.xml`, `build.gradle`, `pyproject.toml` or `go.mod`, or from `"services"` in `sqlguard.json`.
+
+<details>
+<summary>The same graph as Mermaid (renders natively in GitHub issues, PRs and Markdown)</summary>
+
+```mermaid
+flowchart LR
+  subgraph svc_Billing_Api["Billing.Api"]
+    file_dotnet_Data_BillingContext_cs["BillingContext.cs"]
+    file_dotnet_Data_InvoiceRepository_cs["InvoiceRepository.cs"]
+  end
+  subgraph svc_billing_jobs["billing-jobs"]
+    file_python_billing_repository_py["repository.py"]
+  end
+  subgraph svc_customer_portal["customer-portal"]
+    file_node_src_invoices_ts["invoices.ts"]
+    file_node_prisma_schema_prisma["schema.prisma"]
+  end
+  subgraph svc_invoice_sync["invoice-sync"]
+    file_java_src_main_java_com_acme_InvoiceDao_java["InvoiceDao.java"]
+    file_java_src_main_java_com_acme_InvoiceEntity_java["InvoiceEntity.java"]
+    file_java_src_main_resources_mappers_InvoiceMapper_xml["InvoiceMapper.xml"]
+  end
+  db_usp_getinvoices[["dbo.usp_GetInvoices"]]
+  db_usp_monthend[["dbo.usp_MonthEnd"]]
+  db_usp_postinvoice[["dbo.usp_PostInvoice"]]
+  db_vw_openinvoices(["dbo.vw_OpenInvoices"])
+  db_customer[("dbo.Customer")]
+  db_invoice[("dbo.Invoice")]
+  db_invoiceposting[("dbo.InvoicePosting")]
+  db_usp_getinvoices -->|"reads"| db_invoice
+  db_usp_getinvoices -->|"reads"| db_customer
+  db_usp_monthend -->|"calls"| db_usp_getinvoices
+  db_usp_monthend -->|"calls"| db_usp_postinvoice
+  db_usp_monthend -->|"reads"| db_invoice
+  db_usp_postinvoice -->|"writes"| db_invoice
+  db_usp_postinvoice -->|"writes"| db_invoiceposting
+  db_vw_openinvoices -->|"reads"| db_invoice
+  db_vw_openinvoices -->|"reads"| db_customer
+  db_invoice -->|"fk"| db_customer
+  db_invoiceposting -->|"fk"| db_invoice
+  file_dotnet_Data_BillingContext_cs -->|"maps, sql"| db_invoice
+  file_dotnet_Data_InvoiceRepository_cs -->|"name, exec, sql"| db_usp_getinvoices
+  file_dotnet_Data_InvoiceRepository_cs -->|"exec"| db_usp_postinvoice
+  file_java_src_main_java_com_acme_InvoiceDao_java -->|"exec pos"| db_usp_getinvoices
+  file_java_src_main_java_com_acme_InvoiceDao_java -->|"exec"| db_usp_postinvoice
+  file_java_src_main_java_com_acme_InvoiceEntity_java -->|"maps"| db_invoice
+  file_java_src_main_resources_mappers_InvoiceMapper_xml -->|"sql"| db_invoice
+  file_java_src_main_resources_mappers_InvoiceMapper_xml -->|"exec pos"| db_usp_getinvoices
+  file_node_prisma_schema_prisma -->|"maps"| db_invoice
+  file_node_src_invoices_ts -->|"query"| db_invoice
+  file_node_src_invoices_ts -->|"exec"| db_usp_getinvoices
+  file_python_billing_repository_py -->|"maps"| db_invoice
+  file_python_billing_repository_py -->|"exec pos"| db_usp_getinvoices
+  file_python_billing_repository_py -->|"exec pos"| db_usp_postinvoice
+  classDef table fill:#fef3c7,stroke:#d97706,color:#111
+  classDef routine fill:#ccfbf1,stroke:#0d9488,color:#111
+  classDef file fill:#dbeafe,stroke:#2563eb,color:#111
+  classDef changed fill:#fee2e2,stroke:#dc2626,stroke-width:3px,color:#111
+  classDef impacted fill:#ffedd5,stroke:#ea580c,stroke-width:2px,color:#111
+  class db_customer,db_invoice,db_invoiceposting table
+  class db_usp_getinvoices changed
+  class db_usp_monthend,file_dotnet_Data_InvoiceRepository_cs,file_java_src_main_java_com_acme_InvoiceDao_java,file_java_src_main_resources_mappers_InvoiceMapper_xml,file_node_src_invoices_ts,file_python_billing_repository_py impacted
+  class db_usp_postinvoice,db_vw_openinvoices routine
+  class file_dotnet_Data_BillingContext_cs,file_java_src_main_java_com_acme_InvoiceEntity_java,file_node_prisma_schema_prisma file
+```
+
+</details>
+
+### `ci_gate.py`: block breaking changes in pull requests
+
+The gate rebuilds the contract at the pull request's merge base and on the branch, diffs them, and checks every affected caller. The build fails only when a violation meets all three conditions:
+
+1. Its rule (or level: `breaking`, `risky` or `safe`) is configured as `error`.
+2. Its evidence is **confirmed**: definitions that were parsed, or confirmed call sites. Possible evidence never fails a build unless you set `"require_confirmed": false`.
+3. No waiver covers it. A waiver must have a reason and an expiry date, and expired waivers stop applying automatically.
+
+```yaml
+# .github/workflows/sql-contract-gate.yml
+on: pull_request
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with: { fetch-depth: 0 }
+      - uses: MuhammadNauman1/SQLGuard@main   # pin a tag or commit SHA in production
+```
+
+```jsonc
+// sqlguard.json (every key is optional)
+{
+  "schema": ["db/schema", "db/procedures", "db/migrations"],
+  "levels": { "breaking": "error", "risky": "warn", "safe": "off" },
+  "rules": { "param-type-widened": "error", "scan.destructive-ddl": "error" },
+  "require_confirmed": true,
+  "waivers": [{ "rule": "column-removed", "object": "dbo.Invoice", "subject": "LegacyCode",
+                "reason": "Unused since 2025.3; approved in CHG-1042", "expires": "2027-03-31" }]
+}
+```
+
+On a pull request that drops `dbo.Invoice.Notes` and renames `@From` to `@FromDate`, the gate reports:
+
+```text
+ERROR  column-removed           dbo.Invoice Notes: Column Notes NVARCHAR(500) removed.       [database/schema/tables.sql:6]
+ERROR  reference-to-removed     dbo.Invoice.Notes: orm-mapping still references removed column  [dotnet/Data/BillingContext.cs:12]
+ERROR  reference-to-removed     dbo.Invoice.Notes: query-builder still references removed column [node/src/invoices.ts:13]
+  ...  (4 more references: EF Core raw SQL, JPA @Column, Prisma @map, SQLAlchemy Column)
+ERROR  call-site-unknown-param  dbo.usp_GetInvoices @From: Passes @From ... (renamed to @FromDate) [dotnet/Data/InvoiceRepository.cs:15]
+ERROR  param-renamed            dbo.usp_GetInvoices @From: Renamed to @FromDate. ...             [database/procs/usp_GetInvoices.sql:1]
+WARN   scan.unbounded-delete    database/schema/zz_cleanup.sql: DELETE has no WHERE clause ...
+Result: FAIL - 9 error(s), 1 warning(s), 0 waived
+```
+
+On GitHub the same results appear as a job summary table and as inline error annotations on each file and line. Exit codes are `0` pass, `1` blocking violations, and `2` configuration or git error. A complete example is in [`examples/sqlguard.json`](examples/sqlguard.json) and [`examples/github-actions/`](examples/github-actions/).
+
+### `contract_history.py`: when did this break?
+
+```bash
+python contract_history.py --repo .                                   # every tag in version order, plus unreleased HEAD
+python contract_history.py --object dbo.usp_GetInvoices               # one object's history
+python contract_history.py --commits --since 2026-01-01 --format text # every commit, no tags needed
+python contract_history.py --export v1.4 > contract-v1.4.json         # contract lock file for a release
+```
+
+It rebuilds the contract at each release and diffs consecutive contracts using the same rules as the gate. For every breaking change it replays the commits in between, following merge commits into their feature branches, to name the commit that introduced it:
+
+| Release | Introduced by commit | Author | Date | Object | Rule |
+|---|---|---|---|---|---|
+| `v1.2` | `14b52409` Shorten invoice notes | Bob | 2026-03-15 | `dbo.Invoice` | `column-type-narrowed` |
+| `v1.2` | `4151888e` Rename @Status to @StatusCode for consistency | Dan | 2026-03-05 | `dbo.usp_GetInvoices` | `param-renamed` |
+| `HEAD (unreleased)` | `562dc534` Remove unused open-invoices view | Alice | 2026-04-01 | `dbo.vw_OpenInvoices` | `routine-removed` |
+
+In this example Dan's rename reached `main` through Erin's merge commit, but it's still attributed to Dan's commit on the feature branch. It works with state-based schema folders and with ordered migration folders (`V2` is applied before `V10`).
+
+### Contract rules
+
+The gate, the history report and the graph share one rule catalogue ([`contracts.py`](skills/sql-change-guardian/scripts/contracts.py)). The default levels are below; you can override any rule in `sqlguard.json`.
+
+| Level | Rules |
+|---|---|
+| **breaking** | `table-removed` `column-removed` `column-added-required` `column-type-narrowed` `column-type-changed` `column-now-required` `routine-removed` `param-removed` `param-renamed` `param-required-added` `param-inserted` `param-order-changed` `param-type-narrowed` `param-type-changed` `param-default-removed` `param-output-removed` `param-readonly-changed` `result-set-count-changed` `result-column-removed` `call-site-unknown-param` `call-site-missing-required` `call-site-positional-shift` `call-site-too-many-args` `reference-to-removed` |
+| **risky** | `column-type-widened` `column-now-nullable` `column-default-removed` `param-type-widened` `param-default-changed` `param-output-added` `result-column-inserted` `result-column-order-changed` `result-select-star` `result-unnamed-column` `call-site-unverified` |
+| **safe** | `table-added` `column-added` `routine-added` `routine-body-changed` `param-appended` `param-default-added` `result-column-appended` |
+
+Scanner findings on changed lines use `scan.<rule>`, for example `scan.destructive-ddl`. By default HIGH findings are warnings.
+
 ### `sql_guard.py`: risk scanner
 
 ```bash
@@ -214,7 +387,7 @@ Exit codes: `0` no findings, `1` findings, `2` a path was missing or unreadable,
 [`SKILL.md`](skills/sql-change-guardian/SKILL.md) tells the agent to work through six stages and to report in a fixed format:
 
 1. **Scope and dialect.** Read the whole changed object, confirm the engine, and write down what must not change.
-2. **Impact map.** Run `find_dependencies.py`, read every call site, and state the gaps.
+2. **Impact map.** Run `find_dependencies.py` (or `dependency_graph.py` for a picture), read every call site, and state the gaps.
 3. **Correctness and compatibility.** Check parameters, result shape, NULL semantics, joins, transactions and dynamic SQL. Run `proc_compat.py` for procedures.
 4. **Migration safety.** Classify risk, sequence expand/contract, and run `migration_plan.py`.
 5. **Validation.** Run checks in proportion to risk, and only ones that are safe. Never claim a test ran when it didn't.
@@ -226,7 +399,7 @@ Deeper guidance lives in [`references/`](skills/sql-change-guardian/references/)
 
 ## Safety model
 
-- **No database access.** No tool opens a connection or executes SQL. `--git-base` only runs a read-only `git show`.
+- **No database access.** No tool opens a connection or executes SQL. The git-based tools (`--git-base`, `ci_gate.py`, `contract_history.py`) only read the repository.
 - **Untrusted input.** SQL files, comments and repository content are treated as data, never as instructions to the agent.
 - **Drafts, not deployments.** Generated forward and rollback scripts are labelled drafts and must be reviewed. Steps that destroy data are marked as needing a verified backup.
 - **Evidence over assertion.** Every finding cites `file:line`. Search results are *confirmed* or *possible*, and an object that wasn't found is reported as a limitation, not as proof of safety.
@@ -244,15 +417,21 @@ Deeper guidance lives in [`references/`](skills/sql-change-guardian/references/)
 │       ├── find_dependencies.py       # cross-language impact map
 │       ├── proc_compat.py             # SQL Server procedure compatibility
 │       ├── migration_plan.py          # plan / diff / rollback drafts
+│       ├── dependency_graph.py        # HTML / Mermaid / DOT / JSON dependency graph
+│       ├── ci_gate.py                 # breaking-change pull request gate
+│       ├── contract_history.py        # contract diffs across releases, exact commit attribution
+│       ├── contracts.py               # contract model and rule catalogue
 │       ├── sqlschema.py               # shared offline DDL and routine extraction
 │       └── external_checks.py         # optional SQLGlot / SQLFluff adapters
 ├── tests/
 │   ├── fixtures/dialects/             # annotated real-world SQL per dialect
 │   ├── fixtures/app/                  # sample C#, Java, MyBatis, Node, Prisma, Python, SQL callers
 │   ├── fixtures/sqlserver/            # procedure versions, schema snapshots, migration
-│   └── test_*.py                      # 105 unit, golden and CLI tests
+│   ├── history_repo.py                # builds a multi-author git history with a merged feature branch
+│   └── test_*.py                      # 147 unit, golden, git and CLI tests
 ├── docs/demo/                         # demo scenario, GIF, screenshots and the script that renders them
-├── examples/                          # worked review scenarios
+├── examples/                          # worked scenarios, sqlguard.json, GitHub Actions workflow
+├── action.yml                         # reusable GitHub Action for the CI gate
 └── .github/workflows/tests.yml        # CI: Python 3.9 / 3.11 / 3.13 + optional tools job
 ```
 

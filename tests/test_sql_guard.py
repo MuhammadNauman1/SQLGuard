@@ -131,6 +131,10 @@ class SchemaChangeTests(unittest.TestCase):
     def test_not_null_in_multi_column_add(self):
         self.assertIn("not-null-addition", rule_ids("ALTER TABLE dbo.T ADD A INT NULL, B DECIMAL(18, 2) NOT NULL DEFAULT 0;"))
 
+    def test_not_null_column_named_like_a_clause(self):
+        self.assertIn("not-null-addition", rule_ids("ALTER TABLE t ADD Period CHAR(6) NOT NULL;"))
+        self.assertNotIn("not-null-addition", rule_ids("ALTER TABLE t ADD CONSTRAINT c CHECK (x IS NOT NULL);"))
+
     def test_add_constraint_and_dateadd_not_flagged(self):
         self.assertEqual(rules("ALTER TABLE t ADD CONSTRAINT pk PRIMARY KEY (id);\n"
                                "SELECT DATEADD(day, 1, d) FROM t WHERE x IS NOT NULL;"), [])

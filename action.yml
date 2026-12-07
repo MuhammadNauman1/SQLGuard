@@ -1,0 +1,53 @@
+name: SQL Change Guardian contract gate
+description: Fail a pull request when a configured database contract rule is broken (offline, no database access).
+author: Muhammad Noman
+branding:
+  icon: shield
+  color: red
+
+inputs:
+  base:
+    description: Base ref to compare with. Defaults to origin/<pull request base branch>.
+    required: false
+    default: ""
+  config:
+    description: Path to the gate configuration file, relative to working-directory.
+    required: false
+    default: sqlguard.json
+  working-directory:
+    description: Repository directory to check.
+    required: false
+    default: "."
+  python-version:
+    description: Python used to run the gate (3.9+).
+    required: false
+    default: "3.12"
+
+outputs:
+  result:
+    description: "pass or fail"
+    value: ${{ steps.gate.outputs.result }}
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v6
+      with:
+        python-version: ${{ inputs.python-version }}
+    - id: gate
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        GATE: ${{ github.action_path }}/skills/sql-change-guardian/scripts/ci_gate.py
+        INPUT_BASE: ${{ inputs.base }}
+        INPUT_CONFIG: ${{ inputs.config }}
+      run: |
+        args=(--repo .)
+        [ -n "$INPUT_BASE" ] && args+=(--base "$INPUT_BASE")
+        [ -f "$INPUT_CONFIG" ] && args+=(--config "$INPUT_CONFIG")
+        set +e
+        python "$GATE" "${args[@]}"
+        code=$?
+        set -e
+        if [ "$code" -eq 0 ]; then echo "result=pass" >> "$GITHUB_OUTPUT"; else echo "result=fail" >> "$GITHUB_OUTPUT"; fi
+        exit "$code"

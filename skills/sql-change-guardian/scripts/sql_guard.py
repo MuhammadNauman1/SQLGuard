@@ -259,8 +259,21 @@ def check_drops(text, masked, path, dialect):
     return findings
 
 
-NOT_NULL_SKIP_FIRST = {"CONSTRAINT", "PRIMARY", "FOREIGN", "UNIQUE", "CHECK", "INDEX", "KEY",
-                       "DEFAULT", "PERIOD", "MEMBER", "SIGNATURE", "SENSITIVITY", "FILE", "LOG", "FILEGROUP"}
+NOT_NULL_SKIP_FIRST = {"CONSTRAINT", "DEFAULT", "MEMBER", "SIGNATURE", "SENSITIVITY", "FILE", "LOG", "FILEGROUP"}
+
+
+def _is_table_clause(words: list[str]) -> bool:
+    """True for ADD CONSTRAINT/PRIMARY KEY/INDEX ... clauses; False for columns named Period, Key, Check..."""
+    w0, w1 = words[0], words[1] if len(words) > 1 else ""
+    if w0 in NOT_NULL_SKIP_FIRST:
+        return True
+    if (w0, w1) in (("PRIMARY", "KEY"), ("FOREIGN", "KEY"), ("PERIOD", "FOR")):
+        return True
+    if w0 == "CHECK" and w1 == "(":
+        return True
+    if w0 in ("UNIQUE", "INDEX", "KEY", "FULLTEXT", "SPATIAL"):
+        return "(" in words[1:4]
+    return False
 
 
 def check_not_null_additions(text, masked, tokens, path, dialect):
@@ -294,7 +307,7 @@ def check_not_null_additions(text, masked, tokens, path, dialect):
                 words, d = words[1:], d[1:]
             if words[:3] == ["IF", "NOT", "EXISTS"]:
                 words, d = words[3:], d[3:]
-            if len(words) < 2 or words[0] in NOT_NULL_SKIP_FIRST or words[0] == "(":
+            if len(words) < 2 or words[0] == "(" or _is_table_clause(words):
                 continue
             has_nn = any(words[k] == "NOT" and words[k + 1] == "NULL" for k in range(len(words) - 1))
             if not has_nn:

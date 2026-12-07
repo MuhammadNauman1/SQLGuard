@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+- **Visual dependency graph** (`dependency_graph.py`): services -> application files -> procedures/views/functions -> tables with reads/writes/calls/fk edges; self-contained interactive HTML (search, click-to-trace, evidence tooltips, light/dark), Mermaid, Graphviz DOT and JSON; `--base`/`--changed-sql` highlight breaking or risky changes and everything that depends on them; services from project files or `sqlguard.json`.
+- **Breaking-change CI gate** (`ci_gate.py`, `action.yml`): contract diff against the merge base plus caller checks; fails only on configured, confirmed violations; per-rule and per-level actions; waivers require a reason and expiry; Markdown job summary and inline GitHub annotations; reusable composite GitHub Action and example workflow/config.
+- **SQL contract history** (`contract_history.py`): contracts rebuilt at every tag or commit and diffed; each breaking change pinpointed to its exact commit, author and date, tracing through merge commits; per-object timeline; `--export` writes a contract lock file.
+- Shared contract model and rule catalogue (`contracts.py`); `proc_compat.py` issues now carry stable rule IDs (text output shows them).
+- Fixed: columns named `Period`, `Key`, `Index`, `Check` or `Unique` were mistaken for table clauses and dropped from parsed tables (and missed by the NOT NULL scanner rule).
+- Fixed: hyphenated words (`invoice-sync`) and project manifests (`package.json`, `pom.xml`, ...) and `sqlguard.json` are no longer reported as references.
+- Sample app now has service project files and its database definitions; multi-author git history fixture with a merged feature branch; 147 tests.
+
 ## 0.3.1
 - README demo: animated GIF and step screenshots of a real run (parameter rename -> C#/Node.js call sites -> compatibility report -> release plan and rollback), reproducible with `docs/demo/render_demo.py`.
 - `proc_compat.py`: a renamed parameter is reported once (no longer also as an inserted parameter); positional callers are correctly treated as unaffected by renames; call-site messages keep the parameter's original casing and name the new parameter.

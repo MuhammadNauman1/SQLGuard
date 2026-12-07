@@ -1,0 +1,32 @@
+{
+  "schema": ["db/schema", "db/procedures", "db/migrations"],
+  "exclude": ["db/seed/**", "**/*.test.sql"],
+
+  "levels": { "breaking": "error", "risky": "warn", "safe": "off" },
+  "rules": {
+    "param-type-widened": "error",
+    "result-column-inserted": "error",
+    "scan.destructive-ddl": "error",
+    "scan.unbounded-delete": "error",
+    "scan.dynamic-sql-concatenation": "error"
+  },
+
+  "require_confirmed": true,
+  "check_callers": true,
+  "scan_changed_sql": true,
+
+  "services": {
+    "billing-api": ["src/Billing/**"],
+    "customer-portal": ["web/**"]
+  },
+
+  "waivers": [
+    {
+      "rule": "column-removed",
+      "object": "dbo.Invoice",
+      "subject": "LegacyCode",
+      "reason": "Unused since 2025.3; removal approved in CHG-1042",
+      "expires": "2027-03-31"
+    }
+  ]
+}

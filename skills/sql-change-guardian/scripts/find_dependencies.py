@@ -35,6 +35,11 @@ SKIP_DIRS = {".git", "node_modules", "bin", "obj", "dist", "build", "target", ".
              "__pycache__", ".idea", ".vs", ".vscode", "packages", "vendor", "coverage", ".next", ".gradle",
              ".mypy_cache", ".pytest_cache", "wwwroot/lib"}
 MAX_BYTES = 2_000_000
+# Project manifests and lock files name packages, not database objects.
+MANIFESTS = {"package.json", "package-lock.json", "npm-shrinkwrap.json", "pom.xml", "composer.json", "composer.lock",
+             "pyproject.toml", "poetry.lock", "Pipfile.lock", "packages.lock.json", "global.json", "tsconfig.json",
+             "angular.json", "yarn.lock", "pnpm-lock.yaml", "launchSettings.json",
+             "sqlguard.json"}  # this tool's own config (waivers name objects)
 CODE_LANGS = {"csharp", "vbnet", "java", "kotlin", "scala", "node", "python"}
 
 STRING_RE = re.compile(r'@"(?:[^"]|"")*"|\$@?"(?:[^"\\]|\\.)*"|"""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|`(?:[^`\\]|\\.)*`|[fF]"(?:[^"\\\n]|\\.)*"')
@@ -119,7 +124,7 @@ def name_pattern(name: str) -> str:
         prefix = rf"(?:(?:[\[\"`]?\w+[\]\"`]?\.)?[\[\"`]?{re.escape(schema)}[\]\"`]?\.)?"
     else:
         prefix = r"(?:(?:[\[\"`]?\w+[\]\"`]?\.){0,2})"
-    return rf"(?<![\w$@#]){prefix}{obj_re}(?![\w$#])"
+    return rf"(?<![\w$@#-]){prefix}{obj_re}(?![\w$#-])"  # '-' never appears in an unquoted identifier
 
 
 def iter_files(repo: Path, exclude: list[str]):
@@ -130,7 +135,7 @@ def iter_files(repo: Path, exclude: list[str]):
         for f in sorted(files):
             p = Path(root, f)
             lang = LANGUAGES.get(p.suffix.lower())
-            if not lang or any(p.relative_to(repo).match(e) for e in exclude):
+            if not lang or f in MANIFESTS or any(p.relative_to(repo).match(e) for e in exclude):
                 continue
             try:
                 if p.stat().st_size > MAX_BYTES:

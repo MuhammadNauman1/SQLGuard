@@ -298,7 +298,12 @@ def _matching_paren(s: str, open_idx: int) -> int:
 
 IDENT = r'(?:\[[^\]]+\]|"[^"]+"|`[^`]+`|[\w@#$]+)'
 QNAME = rf"{IDENT}(?:\s*\.\s*{IDENT})*"
-CONSTRAINT_START = re.compile(r"\s*(CONSTRAINT|PRIMARY|UNIQUE|FOREIGN|CHECK|INDEX|KEY|PERIOD|EXCLUDE)\b", re.I)
+# Table-level clauses inside CREATE TABLE (...). Matched on their full shape so that columns
+# named Period, Key, Index, Check or Unique are still parsed as columns.
+_IDX_NAME = r"(?:[\w`\"\[\]]+\s*)?"
+CONSTRAINT_START = re.compile(
+    r"\s*(?:CONSTRAINT\s|PRIMARY\s+KEY\b|FOREIGN\s+KEY\b|CHECK\s*\(|EXCLUDE\s|PERIOD\s+FOR\b"
+    rf"|UNIQUE\s*(?:KEY\s*|INDEX\s*)?{_IDX_NAME}\(|(?:FULLTEXT\s+|SPATIAL\s+)?(?:INDEX|KEY)\s*{_IDX_NAME}\()", re.I)
 
 
 def parse_column_def(raw: str, masked: str | None = None) -> Column | None:

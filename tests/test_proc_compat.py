@@ -114,7 +114,7 @@ class FixtureAndCliTests(unittest.TestCase):
             new.write_text(V1.read_text().replace("    @Status     CHAR(1) = 'P',\n", "").replace("AND i.Status = @Status", ""), encoding="utf-8")
             code, out, _ = run_cli(pc.main, V1, new, "--repo", repo, "--format", "text")
             self.assertEqual(code, 1)
-            self.assertIn("dbo.usp_GetInvoices: BREAKING [call-site] @Status: Passes @Status", out)
+            self.assertIn("dbo.usp_GetInvoices: BREAKING [call-site-unknown-param] @Status: Passes @Status", out)
 
     def test_rename_breaks_named_callers_only(self):
         demo = FIXTURES.parents[1] / "docs" / "demo" / "db"

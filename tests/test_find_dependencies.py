@@ -76,7 +76,7 @@ class TableAndColumnTests(unittest.TestCase):
     def test_column_mappings_only_from_sql_and_orm(self):
         refs, _ = refs_for(None, ["Notes"])
         files = sorted({r.file.split("/")[-1] for r in refs})
-        self.assertEqual(files, ["BillingContext.cs", "InvoiceEntity.java", "invoices.ts", "repository.py", "schema.prisma"])
+        self.assertEqual(files, ["BillingContext.cs", "InvoiceEntity.java", "invoices.ts", "repository.py", "schema.prisma", "tables.sql"])
 
     def test_class_names_not_reported_by_default(self):
         refs, _ = refs_for("dbo.Invoice")
@@ -100,7 +100,7 @@ class CliTests(unittest.TestCase):
     def test_json_report(self):
         code, out, _ = run_cli(fd.main, "--repo", APP, "--format", "json", "dbo.usp_PostInvoice")
         data = json.loads(out)
-        self.assertEqual(data["summary"]["dbo.usp_PostInvoice"]["confirmed"], 4)
+        self.assertEqual(data["summary"]["dbo.usp_PostInvoice"]["confirmed"], 5)  # 4 callers + its definition
 
     def test_bad_repo(self):
         self.assertEqual(run_cli(fd.main, "--repo", APP / "missing", "x")[0], 2)

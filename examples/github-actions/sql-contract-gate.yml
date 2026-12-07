@@ -1,0 +1,27 @@
+# .github/workflows/sql-contract-gate.yml
+# Fails the pull request when it breaks a configured database contract rule.
+# Results appear as a job summary and as inline annotations on the changed files.
+name: SQL contract gate
+
+on:
+  pull_request:
+    paths:
+      - "db/**"
+      - "**/*.sql"
+      - "src/**"          # application callers can break a contract too
+      - "sqlguard.json"
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # the gate compares against the merge base with the target branch
+
+      - uses: MuhammadNauman1/SQLGuard@main  # pin to a release tag or commit SHA in production
+        with:
+          config: sqlguard.json

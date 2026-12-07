@@ -25,6 +25,8 @@ Use repository tools such as `rg`, `grep`, IDE references, language server refer
 
 Call-site binding matters for procedure changes: **named** callers survive reordering but break on renames; **positional** callers (`{call p(?,?)}`, `callproc(name, [a, b])`, `EXEC p 1, 2`) break when parameters are inserted or reordered. String constants holding an object name are reported as *possible* (indirect use). Runtime-built names are listed as **dynamic call sites**.
 
+To show the result visually, `scripts/dependency_graph.py` renders the same references plus SQL-to-SQL edges (reads, writes, calls, foreign keys), grouped by service. Use `--base REF` or `--changed-sql FILE` to highlight changed objects and everything that depends on them, and `--format mermaid` for a pull request comment.
+
 ## Evidence quality
 
 Classify dependency coverage:
