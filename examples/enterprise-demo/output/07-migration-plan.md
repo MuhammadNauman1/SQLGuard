@@ -31,6 +31,7 @@ $ python $SQLGUARD/migration_plan.py plan database/migrations/V2026.12.15.1__ord
 - Run in bounded batches on large tables; make the step idempotent so a retry is safe.
 
 **3. Update rows in sales.Orders**
+- No WHERE clause: this UPDATE touches every row in sales.Orders. Add the intended filter (for a backfill, usually WHERE <column> IS NULL).
 - Run in bounded batches on large tables; make the step idempotent so a retry is safe.
 
 **4. Drop column sales.Orders.LegacyRef**

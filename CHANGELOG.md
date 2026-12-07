@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1
+- README: the seven-step Contoso Retail run is now the headline demo: an animated GIF of real output, a step-by-step table and full-size screenshots (no collapsed sections); the dependency-graph section uses the enterprise graph; contract history explains how snapshots, release-to-release diffs and commit pinpointing work, with a screenshot.
+- `examples/enterprise-demo/render_gif.py` records the demo GIF and `step1-7.png` from a fresh run.
+- Migration plan: an `UPDATE`/`DELETE` with no `WHERE` clause gets an explicit note on its step.
+
 ## 0.5.0
 - **End-to-end enterprise demo** (`examples/enterprise-demo/`): Contoso Retail with 3 schemas, 13 stored procedures, 2 views, a C# API (EF Core + Dapper + ADO.NET), Node.js storefront, Java fulfillment service and Python billing worker; a rebuilt git history (v1.0-v2.2, six authors, merged feature branch, three historical breaking changes); a pull request with intentional breaking changes, a waiver and a backfill bug; `run_demo.py` produces all seven step reports in `output/`.
 - Dependency graph: impact of column-level changes only follows code that uses the changed columns; change scripts (`scan_paths`) are not drawn as callers; wider nodes.

@@ -27,6 +27,15 @@ class PlanTests(unittest.TestCase):
     def setUpClass(cls):
         cls.data = plan(MIGRATION, "--before", BEFORE)
 
+    def test_update_without_where_is_called_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "m.sql"
+            f.write_text("UPDATE dbo.T SET A = 1;\nUPDATE dbo.T SET B = 2 WHERE B IS NULL;\n")
+            steps = plan(f)["steps"]
+        notes = [" ".join(s["notes"]) for s in steps]
+        self.assertIn("No WHERE clause", notes[0])
+        self.assertNotIn("No WHERE clause", notes[1])
+
     def test_overall_and_step_count(self):
         self.assertEqual(self.data["overall_risk"], "HIGH")
         self.assertEqual(len(self.data["steps"]), 10)

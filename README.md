@@ -18,38 +18,48 @@ Impact analysis and dependency graphs · stored procedure contract checks · bre
 
 ## See it in action
 
+A complete run on **Contoso Retail**, a realistic platform bundled in [`examples/enterprise-demo/`](examples/enterprise-demo/):
+
+- **Database:** SQL Server with 3 schemas, 13 stored procedures and 2 views.
+- **Services:** a C# API (EF Core + Dapper), a Node.js storefront, a Java fulfilment service and a Python billing worker.
+- **History:** five tagged releases by six developers.
+- **The pull request:** a developer, Sara, opens one with intentional breaking changes. SQL Change Guardian follows it through all seven steps.
+
+Every frame below is real command output, with only line wrapping applied.
+
 <p align="center">
-  <img src="docs/demo/demo.gif" alt="Animated terminal demo: a stored procedure parameter rename, the C# and Node.js call sites it breaks, the compatibility report and the generated release and rollback plan" width="900">
+  <img src="examples/enterprise-demo/output/demo.gif" alt="Animated terminal recording of the seven-step Contoso Retail demo: the procedure change, callers in C#, Node.js, Java and Python, the dependency graph, compatibility analysis, the failing CI gate, contract history and the migration and rollback plan" width="960">
 </p>
 
-A real run on the sample app bundled with this repo. Nothing was edited except line wrapping. A release renames `@From` to `@FromDate` and `@Status` to `@StatusCode` in `dbo.usp_GetInvoices`, and appends a new `@BranchId` parameter:
-
-1. **The change:** the procedure diff.
-2. **Impact:** `find_dependencies.py` finds the Dapper call in C# and the `mssql` call in Node.js, plus two call sites whose procedure name is only known at runtime.
-3. **Compatibility:** `proc_compat.py` shows the C# caller still passing `@From` and the Node.js and SQL callers still passing `@Status`, so all three break. The Java, MyBatis and Python callers pass arguments by position, so the renames don't affect them, and appending `@BranchId` is safe.
-4. **Plan:** `migration_plan.py` marks the procedure change HIGH risk, splits the release (add the column now, change the procedure once callers are updated) and writes a rollback that restores the previous definition.
-
-<details>
-<summary>Still screenshots of each step</summary>
-
-| | |
+| Step | What happens |
 |---|---|
-| ![Step 1: procedure diff](docs/demo/step1.png) | ![Step 2: C# and Node.js call sites](docs/demo/step2.png) |
-| ![Step 3: compatibility report](docs/demo/step3.png) | ![Step 4: release plan and rollback](docs/demo/step4.png) |
+| **1. A developer changes stored procedures** | `@CustomerId` becomes `@CustomerKey`, `@WarehouseId` is inserted at position 2, and `sales.Orders.LegacyRef` is dropped. | |
+| **2. SQL Change Guardian finds the callers** | It finds callers in C# (Dapper, EF Core), Node.js (`mssql`), Java (JDBC) and Python (pyodbc, SQLAlchemy), and records whether each passes arguments by name or by position. | |
+| **3. A visual graph shows the dependencies** | 4 services → 11 files → 15 procedures and views → 8 tables. The 4 changed objects are red and the 12 impacted files and services are orange. | |
+| **4. Compatibility analysis finds the breaking changes** | The Java and Python positional calls now bind values to the wrong parameters. | |
+| **5. The CI gate fails the pull request** | 15 confirmed violations, each with a `file:line`. One approved change is waived with a reason and an expiry date. | |
+| **6. Contract history finds the last compatible version** | v2.2 is the last compatible release. The three earlier breaking changes are traced to their authors, including one that arrived through a merged feature branch. | |
+| **7. It suggests migration and rollback plans** | Per-step risk, a two-release split, backups to take before deploying, and a rollback that restores `main`. It also flags the `UPDATE` with no `WHERE`. | |
 
-</details>
+<table>
+<tr><td width="50%"><a href="examples/enterprise-demo/output/step1.png"><img src="examples/enterprise-demo/output/step1.png" alt="Step 1. The change"></a><br><sub><b>1. The change</b></sub></td><td width="50%"><a href="examples/enterprise-demo/output/step2.png"><img src="examples/enterprise-demo/output/step2.png" alt="Step 2. Callers in four languages"></a><br><sub><b>2. Callers in four languages</b></sub></td></tr>
+<tr><td width="50%"><a href="examples/enterprise-demo/output/step3.png"><img src="examples/enterprise-demo/output/step3.png" alt="Step 3. Dependency graph"></a><br><sub><b>3. Dependency graph</b></sub></td><td width="50%"><a href="examples/enterprise-demo/output/step4.png"><img src="examples/enterprise-demo/output/step4.png" alt="Step 4. Compatibility"></a><br><sub><b>4. Compatibility</b></sub></td></tr>
+<tr><td width="50%"><a href="examples/enterprise-demo/output/step5.png"><img src="examples/enterprise-demo/output/step5.png" alt="Step 5. CI gate blocks the PR"></a><br><sub><b>5. CI gate blocks the PR</b></sub></td><td width="50%"><a href="examples/enterprise-demo/output/step6.png"><img src="examples/enterprise-demo/output/step6.png" alt="Step 6. Contract history"></a><br><sub><b>6. Contract history</b></sub></td></tr>
+<tr><td width="50%"><a href="examples/enterprise-demo/output/step7.png"><img src="examples/enterprise-demo/output/step7.png" alt="Step 7. Migration and rollback plan"></a><br><sub><b>7. Migration and rollback plan</b></sub></td><td></td></tr>
+</table>
 
-To reproduce it, run `python docs/demo/render_demo.py --print`. Without `--print` it also regenerates the GIF (requires Pillow).
+Click any screenshot to open it full size.
 
-### Full end-to-end demo: Contoso Retail
+Read the full walkthrough and every generated report in the [**end-to-end demo**](examples/enterprise-demo/README.md). To reproduce it, run:
 
-[`examples/enterprise-demo/`](examples/enterprise-demo/) is a realistic platform: a SQL Server database (3 schemas, 13 stored procedures), a C# API (EF Core and Dapper), a Node.js storefront, a Java fulfilment service and a Python billing worker. It comes with five releases of git history by six developers and a pull request containing intentional breaking changes. A single command, `python examples/enterprise-demo/run_demo.py`, takes it through all seven steps: the change, its callers, the dependency graph, compatibility, the CI gate (**blocked: 15 errors, 1 waived**), contract history (last compatible release **v2.2**) and the migration and rollback plan. [Read the walkthrough →](examples/enterprise-demo/README.md)
-
-<p align="center"><a href="examples/enterprise-demo/README.md"><img src="examples/enterprise-demo/output/03-dependency-graph.png" alt="Contoso Retail dependency graph: four services, 13 procedures and 8 tables, with the pull request's changed objects in red and impacted callers highlighted" width="820"></a></p>
+```bash
+python examples/enterprise-demo/run_demo.py      # rebuilds the git repository and regenerates all reports
+python examples/enterprise-demo/render_gif.py    # re-records the GIF and screenshots (needs Pillow)
+```
 
 ## Contents
 
-- [See it in action](#see-it-in-action) · [End-to-end demo](#full-end-to-end-demo-contoso-retail)
+- [See it in action](#see-it-in-action): the seven-step Contoso Retail demo
 - [Why](#why)
 - [Features](#features)
 - [Quick start](#quick-start)
@@ -139,10 +149,15 @@ python dependency_graph.py --repo . --focus dbo.usp_GetInvoices --depth 2 --form
 ```
 
 <p align="center">
-  <img src="docs/demo/dependency-graph.png" alt="Interactive dependency graph: four services, their application files, procedures and tables. The changed procedure is outlined in red and every caller that depends on it is highlighted." width="900">
+  <img src="examples/enterprise-demo/output/03-dependency-graph.png" alt="Dependency graph of Contoso Retail: four services, eleven application files, thirteen procedures, two views and eight tables. The pull request's four changed objects are outlined in red and the twelve impacted files and services are dashed orange." width="960">
 </p>
 
-This shows the demo change, with `dbo.usp_GetInvoices` clicked. The changed procedure is red, the ten files, procedures and services that depend on it are dashed orange, and the click traces its callers and the tables it reads. Adding a nullable column to `dbo.Invoice` is a safe change, so that table isn't highlighted. Download [`docs/demo/dependency-graph.html`](docs/demo/dependency-graph.html) and open it to try it: it has search, click-to-trace, hover evidence (`file:line`) and light and dark themes, with no external scripts.
+This is the Contoso Retail pull request from the demo above.
+- **Red:** the four objects whose contract it changes.
+- **Dashed orange:** the 12 files and services that depend on them.
+- **Not highlighted:** procedures that read `sales.Orders` without using the dropped `LegacyRef` column, because impact from a column change only follows code that uses that column.
+
+Open [`03-dependency-graph.html`](examples/enterprise-demo/output/03-dependency-graph.html) (download it and open it in a browser) for the interactive version: search, click a node to trace its callers and dependencies, hover for `file:line` evidence, and light or dark theme. It's one self-contained file with no external scripts.
 
 - **Database edges** come from the parsed definitions: `reads`, `writes`, `calls` and `fk`.
 - **Application edges** come from `find_dependencies`. Solid edges are confirmed; dashed edges are possible.
@@ -288,7 +303,18 @@ python contract_history.py --commits --since 2026-01-01 --format text # every co
 python contract_history.py --export v1.4 > contract-v1.4.json         # contract lock file for a release
 ```
 
-It rebuilds the contract at each release and diffs consecutive contracts using the same rules as the gate. For every breaking change it replays the commits in between, following merge commits into their feature branches, to name the commit that introduced it:
+**How it works**
+
+1. **Snapshot.** At every release tag (or every commit with `--commits`), it reads the SQL files straight from git and rebuilds the *contract*: tables and columns (type, nullability, default), views and their columns, and procedures and functions with their parameters (name, order, type, default, `OUTPUT`) and result-set columns. This works for state-based schema folders and for ordered migration folders, where `V2` is applied before `V10`.
+2. **Compare.** Each release is diffed with the one before it, using the same rule catalogue as the CI gate. Every change is classified as breaking, risky or safe, and every breaking change gets its **last compatible release**.
+3. **Pinpoint.** For each breaking change, it replays the commits between the two releases one by one until the change appears. When that commit is a merge, it follows the merged branch and names the developer's own commit rather than the merge.
+4. **Report.** It produces a summary per release, a breaking-change table (release, last compatible, commit, author, date, rule), a timeline per object, and `--export REV` to save any release's contract as JSON.
+
+<p align="center">
+  <img src="examples/enterprise-demo/output/step6.png" alt="Contract history output for Contoso Retail: breaking changes per release with author, commit, date and last compatible release" width="900">
+</p>
+
+The full report for the demo is [`06-contract-history.md`](examples/enterprise-demo/output/06-contract-history.md).
 
 | Release | Introduced by commit | Author | Date | Object | Rule |
 |---|---|---|---|---|---|

@@ -5,6 +5,7 @@ A realistic multi-service retail platform, its real git history, and a pull requ
 ```bash
 python examples/enterprise-demo/run_demo.py            # rebuilds the repository and regenerates output/
 python examples/enterprise-demo/run_demo.py --keep /tmp/contoso   # ...and keeps the git repository to explore
+python examples/enterprise-demo/render_gif.py           # re-records output/demo.gif and output/step1-7.png (needs Pillow)
 ```
 
 Needs git and Python 3.9+. Playwright is optional and only used for the graph screenshot.

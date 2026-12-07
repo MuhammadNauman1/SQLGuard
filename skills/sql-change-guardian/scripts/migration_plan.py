@@ -373,6 +373,9 @@ def describe(st: Step, state: Schema, d: str) -> None:  # noqa: C901 - one branc
             st.rollback_sql = f"-- Restore affected rows of {t} from {split_qualified(t)[1]}_rows_YYYYMMDD (taken by the pre-check)."
         else:
             st.rollback_sql = f"-- Delete the inserted rows by their key, or restore {t} from backup."
+        if verb in ("DELETE", "UPDATE") and not a.detail.get("has_where"):
+            st.notes.insert(0, f"No WHERE clause: this {verb} touches every row in {t}. Add the intended filter "
+                               f"(for a backfill, usually WHERE <column> IS NULL).")
         st.notes.append("Run in bounded batches on large tables; make the step idempotent so a retry is safe.")
     elif k == "permission_change":
         st.summary, st.reversible = "Permission change", "manual"
