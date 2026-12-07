@@ -32,14 +32,14 @@ class HistoryTests(unittest.TestCase):
 
     def test_releases_in_version_order_plus_unreleased_head(self):
         data = self.run_json()
-        self.assertEqual([r["label"] for r in data["revisions"]], ["v1.0", "v1.1", "v1.2", "HEAD (unreleased)"])
+        self.assertEqual([r["label"] for r in data["revisions"]], ["v1.0", "v1.1", "v1.2", "main (unreleased)"])
 
     def test_breaking_changes_pinpointed_to_exact_commits(self):
         found = self.breaking(self.run_json())
         self.assertEqual(found, {
             ("v1.2", "param-renamed", "dbo.usp_GetInvoices", "@Status", "Dan"),       # inside a merged feature branch
             ("v1.2", "column-type-narrowed", "dbo.Invoice", "Notes", "Bob"),
-            ("HEAD (unreleased)", "routine-removed", "dbo.vw_OpenInvoices", "dbo.vw_OpenInvoices", "Alice"),
+            ("main (unreleased)", "routine-removed", "dbo.vw_OpenInvoices", "dbo.vw_OpenInvoices", "Alice"),
         })
 
     def test_merge_is_traced_to_the_branch_commit(self):

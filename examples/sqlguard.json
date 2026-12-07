@@ -1,5 +1,6 @@
 {
-  "schema": ["db/schema", "db/procedures", "db/migrations"],
+  "schema": ["db/schema", "db/procedures"],
+  "scan_paths": ["db/migrations"],
   "exclude": ["db/seed/**", "**/*.test.sql"],
 
   "levels": { "breaking": "error", "risky": "warn", "safe": "off" },

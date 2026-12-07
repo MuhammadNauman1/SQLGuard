@@ -1,0 +1,8 @@
+[project]
+name = "billing-worker"
+version = "1.9.2"
+requires-python = ">=3.10"
+dependencies = ["pyodbc>=5", "sqlalchemy>=2.0"]
+
+[project.scripts]
+billing-worker = "billing_worker.main:run"

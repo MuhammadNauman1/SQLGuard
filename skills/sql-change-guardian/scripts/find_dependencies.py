@@ -269,6 +269,18 @@ def _call_site_args(lang: str, lines: list[str], idx: int, col: int, obj: str):
             return "positional", [], len(items)
     named = []
     if lang in ("csharp", "vbnet"):
+        # Dapper often builds parameters before the call: var p = new DynamicParameters(new { A = a }); p.Add("@B", ...);
+        # ExecuteAsync("proc", p). When the call passes a variable, include the lines above it in the same method.
+        var_arg = re.search(r"\(\s*[\"$@]?[^\"]*\"\s*,\s*([A-Za-z_]\w*)\s*[,)]", line)
+        if var_arg and not re.search(r"new\s*\{", window):
+            before = []
+            for k in range(idx - 1, max(-1, idx - 25), -1):
+                if METHOD_BOUNDARY.search(lines[k]):
+                    break
+                before.insert(0, lines[k])
+            pv = re.escape(var_arg.group(1))
+            scoped = "\n".join(ln for ln in before if re.search(rf"\b{pv}\b", ln))
+            window = scoped + "\n" + window
         named += re.findall(r"(?:AddWithValue|Add|new\s+SqlParameter|AddDynamicParams)\s*\(\s*\"(@?\w+)\"", window)
         anon = re.search(r"new\s*\{([^}]*)\}", window)
         if anon:
@@ -320,6 +332,11 @@ def classify(lang: str, line: str, window: str, start: int, end: int, name_re: s
         if SQL_WORDS.search(literal):
             return "raw-sql", "confirmed"
         if is_column:
+            return None
+        # A constant only counts when the whole string is the object name ("dbo.usp_X", "[sales].[Orders]"),
+        # not when the name is a word in prose or a URL path ("/api/orders", "invoice delivered orders").
+        content = literal[1:-1] if literal and literal[0] in "\"'`" else re.sub(r'^[@$fF]+"', "", literal or "")[:-1]
+        if not re.fullmatch(name_re, content.strip(), re.I):
             return None
         return "string-constant", "possible"
     if lang == "prisma" and re.match(r"\s*model\s", line):

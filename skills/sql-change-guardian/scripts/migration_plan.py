@@ -533,9 +533,12 @@ def render_markdown(title: str, steps: list[Step], d: str, before_given: bool, f
     if not before_given:
         out += ["> No `--before` schema was given, so previous definitions (old column types, dropped indexes and "
                 "constraints, previous procedure bodies) are unknown and those rollback steps are marked MANUAL.", ""]
-    out += ["## Steps", "", "| # | Line | Change | Phase | Risk | Reversible |", "|---:|---:|---|---|---|---|"]
+    multi = any(s.action.detail.get("file") for s in steps)
+    out += ["## Steps", "", f"| # | {'Where' if multi else 'Line'} | Change | Phase | Risk | Reversible |",
+            f"|---:|{'---' if multi else '---:'}|---|---|---|---|"]
     for s in steps:
-        out.append(f"| {s.number} | {s.action.line or ''} | {s.summary} | {s.phase} | {s.risk} | {s.reversible} |")
+        where = f"{s.action.detail['file']}:{s.action.line}" if s.action.detail.get("file") else (s.action.line or "")
+        out.append(f"| {s.number} | {where} | {s.summary} | {s.phase} | {s.risk} | {s.reversible} |")
     details = [s for s in steps if s.notes or s.action.detail.get("possible_rename_of") or s.action.detail.get("possible_rename_to")]
     if details:
         out += ["", "## Step notes", ""]
@@ -598,7 +601,7 @@ def render_text(title: str, steps: list[Step], d: str, rollback_file: Path | Non
 
 def to_json(title, steps, d, forward):
     return {"migration": title, "dialect": d, "overall_risk": overall_risk(steps),
-            "steps": [{"number": s.number, "line": s.action.line, "kind": s.action.kind, "object": s.action.object,
+            "steps": [{"number": s.number, "line": s.action.line, "file": s.action.detail.get("file"), "kind": s.action.kind, "object": s.action.object,
                        "summary": s.summary, "phase": s.phase, "risk": s.risk, "reversible": s.reversible,
                        "notes": s.notes, "prechecks": s.prechecks, "forward_sql": s.forward_sql, "rollback_sql": s.rollback_sql,
                        **({"possible_rename": s.action.detail.get("possible_rename_of") or s.action.detail.get("possible_rename_to")}
@@ -618,7 +621,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("plan", help="Plan and rollback for a migration script")
-    p.add_argument("migration", type=Path)
+    p.add_argument("migration", type=Path, nargs="+", help="Migration script(s), applied in the order given")
     p.add_argument("--before", type=Path, action="append", default=[],
                    help="Schema before the migration (DDL file, repeatable) so rollbacks can restore previous definitions")
     q = sub.add_parser("diff", help="Diff two schema snapshots and plan the change")
@@ -638,12 +641,19 @@ def main(argv=None) -> int:
 
     try:
         if args.cmd == "plan":
-            text = load(args.migration)
-            d = detect_dialect(text) if args.dialect == "auto" else args.dialect
+            texts = [(m, load(m)) for m in args.migration]
+            d = detect_dialect("\n".join(t for _, t in texts)) if args.dialect == "auto" else args.dialect
             d = "sqlserver" if d == "auto" else d
             before = build_schema("\nGO\n".join(load(b) for b in args.before), d) if args.before else Schema()
-            steps = plan_actions(parse_actions(text, d), before, d)
-            title, forward, before_given = args.migration.name, None, bool(args.before)
+            actions = []
+            for m, t in texts:  # parsed per file so every step keeps its own file:line
+                for a in parse_actions(t, d):
+                    if len(texts) > 1:
+                        a.detail["file"] = m.name
+                    actions.append(a)
+            steps = plan_actions(actions, before, d)
+            title = args.migration[0].name + (f" (+{len(args.migration) - 1} file(s))" if len(args.migration) > 1 else "")
+            forward, before_given = None, bool(args.before)
         else:
             bt, at = load(args.before), load(args.after)
             d = detect_dialect(bt + at) if args.dialect == "auto" else args.dialect

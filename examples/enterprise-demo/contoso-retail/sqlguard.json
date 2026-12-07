@@ -1,0 +1,25 @@
+{
+  "schema": ["database/schemas.sql", "database/tables", "database/views", "database/procedures"],
+  "scan_paths": ["database/migrations"],
+  "exclude": ["**/seed/**"],
+
+  "levels": { "breaking": "error", "risky": "warn", "safe": "off" },
+  "rules": {
+    "scan.destructive-ddl": "warn",
+    "scan.unbounded-delete": "error",
+    "scan.missing-where-update": "error",
+    "scan.dynamic-sql-concatenation": "error"
+  },
+  "require_confirmed": true,
+  "check_callers": true,
+
+  "waivers": [
+    {
+      "rule": "param-type-narrowed",
+      "object": "billing.usp_CreateInvoice",
+      "subject": "@Notes",
+      "reason": "API has rejected notes over 200 characters since v2.0 (BILL-311); longest stored note is 148",
+      "expires": "2027-06-30"
+    }
+  ]
+}

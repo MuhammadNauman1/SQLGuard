@@ -21,7 +21,7 @@ except ImportError:
 with sync_playwright() as p:
     chrome = next((c for c in ("/usr/bin/google-chrome", "/usr/bin/chromium") if Path(c).exists()), None)
     browser = p.chromium.launch(executable_path=chrome, args=["--no-sandbox"]) if chrome else p.chromium.launch()
-    page = browser.new_page(viewport={"width": 1380, "height": 540}, color_scheme="dark", device_scale_factor=1.5)
+    page = browser.new_page(viewport={"width": 1560, "height": 540}, color_scheme="dark", device_scale_factor=1.5)
     page.goto((OUT / "dependency-graph.html").as_uri())
     page.click('g.n[data-id="db:usp_getinvoices"]')   # show the traced impact of the changed procedure
     page.mouse.move(0, 0)

@@ -17,6 +17,7 @@ Configuration lives in sqlguard.json (all keys optional):
     "require_confirmed": true,                  possible evidence never fails the build
     "check_callers": true,
     "scan_changed_sql": true,                   scanner findings on changed lines (rules "scan.<id>")
+    "scan_paths": ["db/migrations"],            extra SQL folders to scan that are not part of the contract
     "waivers": [{"rule": "column-removed", "object": "dbo.Invoice", "subject": "LegacyCode",
                  "reason": "Column unused since 2025, approved in CHG-1042", "expires": "2027-03-31"}]
   }
@@ -97,6 +98,7 @@ def load_config(path: Path | None, repo: Path) -> dict:
     return {"schema": cfg.get("schema", ["."]), "exclude": cfg.get("exclude", []), "levels": levels,
             "rules": cfg.get("rules", {}), "require_confirmed": cfg.get("require_confirmed", True),
             "check_callers": cfg.get("check_callers", True), "scan_changed_sql": cfg.get("scan_changed_sql", True),
+            "scan_paths": cfg.get("scan_paths", []),
             "scan_levels": {**DEFAULT_SCAN_LEVELS, **cfg.get("scan_levels", {})},
             "waivers": cfg.get("waivers", []), "path": str(p) if p and p.is_file() else None}
 
@@ -218,9 +220,11 @@ def collect(repo: Path, cfg: dict, base_commit: str) -> tuple[list[Change], dict
 
     if cfg["scan_changed_sql"]:
         import sql_guard
-        lines = changed_lines(repo, base_commit, cfg["schema"])
+        scan_roots = cfg["schema"] + cfg["scan_paths"]
+        lines = changed_lines(repo, base_commit, scan_roots)
+        scan_files = {**read_sql_files(repo, cfg["scan_paths"], None, excl), **head_files} if cfg["scan_paths"] else head_files
         for path, nums in lines.items():
-            text = head_files.get(path)
+            text = scan_files.get(path)
             if text is None:
                 continue
             for f in sql_guard.scan_text(text, path):

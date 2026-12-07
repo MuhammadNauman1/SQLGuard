@@ -64,6 +64,7 @@ class Graph:
     def __init__(self):
         self.nodes: dict[str, Node] = {}
         self.edges: dict[tuple, Edge] = {}
+        self.text: dict[str, str] = {}   # node id -> routine body or file path (for column-level impact)
 
     def node(self, nid, label, kind, **kw) -> Node:
         if nid not in self.nodes:
@@ -113,8 +114,11 @@ def service_resolver(repo: Path, config: dict):
                     nm = re.search(r'^\s*name\s*=\s*"([^"]+)"', m.read_text(encoding="utf-8", errors="ignore"), re.M)
                     return nm.group(1) if nm else d.name
                 if m.name == "pom.xml":
-                    am = re.search(r"<artifactId>([^<]+)</artifactId>", m.read_text(encoding="utf-8", errors="ignore"))
-                    return am.group(1) if am else d.name
+                    pom = m.read_text(encoding="utf-8", errors="ignore")
+                    # the project's own artifactId, not the parent's or a dependency's
+                    pom = re.sub(r"<(parent|dependencies|dependencyManagement|build|profiles|plugins)>.*?</\1>", "", pom, flags=re.S)
+                    am = re.search(r"<artifactId>([^<]+)</artifactId>", pom)
+                    return am.group(1).strip() if am else d.name
                 if m.suffix in (".csproj", ".vbproj", ".fsproj"):
                     return m.stem
                 return d.name
@@ -166,6 +170,7 @@ def build_graph(repo: Path, schema_paths: list[str], config: dict, exclude: list
         kind = r.kind.lower()
         detail = ", ".join(f"{p.name} {p.type}" for p in r.params) if r.params else ""
         n = g.node(obj_id(r.name), r.name, kind, detail=detail)
+        g.text[n.id] = r.raw
         known[short_key(r.name)] = n
 
     # SQL -> SQL edges from routine bodies and FK constraints
@@ -192,8 +197,9 @@ def build_graph(repo: Path, schema_paths: list[str], config: dict, exclude: list
     names = [n.label for n in known.values()]
     refs, dynamic, _ = find_references(repo, names, [], exclude) if names else ([], [], 0)
     schema_files = set(files)
+    change_scripts = [p.rstrip("/") + "/" for p in config.get("scan_paths", [])]
     for ref in refs:
-        if ref.kind not in APP_EDGE_KINDS:
+        if ref.kind not in APP_EDGE_KINDS or any(ref.file.startswith(c) for c in change_scripts):
             continue
         target = obj_id(ref.object)
         if ref.file in schema_files:
@@ -206,10 +212,13 @@ def build_graph(repo: Path, schema_paths: list[str], config: dict, exclude: list
         fid = "file:" + ref.file
         g.node("svc:" + svc, svc, "service")
         g.node(fid, Path(ref.file).name, "file", detail=ref.file, service=svc)
+        g.text.setdefault(fid, str(repo / ref.file))
         g.edge("svc:" + svc, fid, "contains")
         label = ref.kind + (f" ({ref.binding})" if ref.binding in ("named", "positional") else "")
         g.edge(fid, target, label, ref.confidence, f"{ref.file}:{ref.line}")
     for d in dynamic:
+        if any(d.file.startswith(c) for c in change_scripts):
+            continue
         svc = resolve(d.file)
         g.node("svc:" + svc, svc, "service")
         fid = "file:" + d.file
@@ -222,8 +231,21 @@ def build_graph(repo: Path, schema_paths: list[str], config: dict, exclude: list
 # --------------------------------------------------------------------------- filtering & impact
 
 
-def mark_changed(g: Graph, changed: dict[str, str]) -> None:
-    """changed: {object name: level}. Marks objects, then everything that depends on them."""
+def _uses_any(g: Graph, nid: str, columns: set[str]) -> bool:
+    text = g.text.get(nid, "")
+    if nid.startswith("file:"):
+        try:
+            text = Path(text).read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return True  # cannot tell: stay on the safe side
+    return any(re.search(rf"(?<![\w@]){re.escape(c)}(?![\w])", text, re.I) for c in columns)
+
+
+def mark_changed(g: Graph, changed: dict[str, str], columns: dict[str, set] | None = None) -> None:
+    """changed: {object name: level}; columns: {table: {changed column names}}.
+    Marks the objects, then everything that depends on them. When only specific columns of a
+    table changed, only direct dependents that mention one of those columns are impacted."""
+    columns = {short_key(k): v for k, v in (columns or {}).items()}
     incoming = defaultdict(list)
     for e in g.edges.values():
         incoming[e.target].append(e.source)
@@ -232,7 +254,15 @@ def mark_changed(g: Graph, changed: dict[str, str]) -> None:
         nid = obj_id(name)
         if nid in g.nodes:
             g.nodes[nid].status, g.nodes[nid].level = "changed", level
-            seeds.append(nid)
+            cols = columns.get(short_key(name))
+            if cols:  # column-level change: start from the dependents that use those columns
+                for src in incoming[nid]:
+                    if g.nodes[src].kind == "service" or _uses_any(g, src, cols):
+                        seeds.append(src)
+                        if not g.nodes[src].status:
+                            g.nodes[src].status = "impacted"
+            else:
+                seeds.append(nid)
     seen = set(seeds)
     stack = list(seeds)
     while stack:
@@ -385,7 +415,7 @@ def layout(g: Graph):
 
 def to_html(g: Graph, title: str) -> str:
     cols = layout(g)
-    col_w, gap, row_h, top = 230, 120, 34, 70
+    col_w, gap, row_h, top = 260, 110, 34, 70
     xs = {c: 30 + c * (col_w + gap) for c in range(4)}
     max_rows = max((len(v) for v in cols.values()), default=1)
     height = top + max_rows * row_h + 40
@@ -416,7 +446,7 @@ def to_html(g: Graph, title: str) -> str:
     for nid, (x, y) in pos.items():
         n = g.nodes[nid]
         color = COLORS.get(n.kind, "#888")
-        label = n.label if len(n.label) <= 30 else n.label[:28] + "…"
+        label = n.label if len(n.label) <= 34 else n.label[:32] + "…"
         cls = f"n {n.status}" if n.status else "n"
         tip = html.escape(f"{n.kind}: {n.label}" + (f"\n{n.detail}" if n.detail else "") +
                           (f"\nservice: {n.service}" if n.service else "") +
@@ -508,6 +538,17 @@ Generated offline by SQL Change Guardian from static analysis; dashed edges are 
 """
 
 
+def _note_columns(c, column_changes: dict) -> None:
+    """Track whether a table changed only in specific columns (set) or as a whole (None)."""
+    if c.object_kind != "table":
+        return
+    if c.rule.startswith("column-") and c.rule != "column-added-required":
+        if column_changes.get(c.object, set()) is not None:
+            column_changes.setdefault(c.object, set()).add(c.subject)
+    else:
+        column_changes[c.object] = None
+
+
 # --------------------------------------------------------------------------- CLI
 
 
@@ -536,6 +577,7 @@ def main(argv=None) -> int:
     g = build_graph(repo, schema_paths, config, exclude)
 
     changed: dict[str, str] = {}
+    column_changes: dict[str, set | None] = {}
     if args.changed_sql:
         # Contract before vs. after applying the change: only breaking/risky changes are highlighted.
         current = read_sql_files(repo, schema_paths, None, exclude + [f"**/{d}/**" for d in SKIP_DIRS])
@@ -545,6 +587,7 @@ def main(argv=None) -> int:
         for c in diff_contracts(build_contract(current), build_contract(after), include_safe=False):
             if changed.get(c.object) != "breaking":
                 changed[c.object] = c.level
+            _note_columns(c, column_changes)
     if args.base:
         try:
             old = load_contract(repo, schema_paths, args.base, exclude)
@@ -555,8 +598,9 @@ def main(argv=None) -> int:
         for c in diff_contracts(old, new, include_safe=False):
             if changed.get(c.object) != "breaking":
                 changed[c.object] = c.level
+            _note_columns(c, column_changes)
     if changed:
-        mark_changed(g, changed)
+        mark_changed(g, changed, {t: cols for t, cols in column_changes.items() if cols is not None})
     if args.focus:
         g = focus(g, args.focus, args.depth)
     if not args.include_isolated:

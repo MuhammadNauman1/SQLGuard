@@ -138,7 +138,11 @@ def resolve_revs(h: History, args) -> list[Rev]:
             return resolve_revs(h, args)
         head = h.meta(args.to)
         if head.commit != revs[-1].commit and h.git("rev-list", f"{revs[-1].commit}..{head.commit}", "--", *h.paths).strip():
-            revs.append(h.meta(args.to, f"{args.to} (unreleased)"))
+            name = args.to
+            if args.to == "HEAD":
+                branch = h.git("rev-parse", "--abbrev-ref", "HEAD").strip()
+                name = branch if branch and branch != "HEAD" else "HEAD"
+            revs.append(h.meta(args.to, f"{name} (unreleased)"))
     return revs
 
 
@@ -186,11 +190,12 @@ def render_markdown(h: History, revs: list[Rev], events: list[Event], objects: l
     if not breaking:
         out.append("No breaking contract changes in this range.")
     else:
-        out += ["| Release | Introduced by commit | Author | Date | Object | Rule | Change |", "|---|---|---|---|---|---|---|"]
+        out += ["| Release | Last compatible | Introduced by commit | Author | Date | Object | Rule | Change |",
+                "|---|---|---|---|---|---|---|---|"]
         for e in breaking:
             c, cm = e.change, e.commit
             commit = f"`{cm.commit[:8]}` {cm.subject[:60]}" if cm else "_not pinpointed_"
-            out.append(f"| `{e.release}` | {commit} | {cm.author if cm else ''} | {cm.date if cm else ''} | "
+            out.append(f"| `{e.release}` | `{e.previous}` | {commit} | {cm.author if cm else ''} | {cm.date if cm else ''} | "
                        f"`{c.object}` | `{c.rule}` | {c.message.replace('|', '/')} |")
     safe = [e for e in events if e.change.level == "safe"]
     if safe and include_safe:
@@ -227,7 +232,8 @@ def render_text(revs: list[Rev], events: list[Event], include_safe: bool = False
             if e.change.level == "safe" and not include_safe:
                 continue
             who = f"  <- {e.commit.commit[:8]} {e.commit.author} {e.commit.date} \"{e.commit.subject[:50]}\"" if e.commit else ""
-            out.append(f"  {e.change.level.upper():8} {e.change.rule:26} {e.change.object} {e.change.subject}{who}")
+            last = f"  [last compatible: {e.previous}]" if e.change.level == "breaking" else ""
+            out.append(f"  {e.change.level.upper():8} {e.change.rule:26} {e.change.object} {e.change.subject}{who}{last}")
     return "\n".join(out) + "\n"
 
 
@@ -236,7 +242,8 @@ def to_json(revs, events, include_safe=False):
     def rv(r: Rev | None):
         return None if r is None else {"label": r.label, "commit": r.commit, "date": r.date, "author": r.author, "subject": r.subject}
     return {"revisions": [rv(r) for r in revs],
-            "changes": [{**e.change.to_dict(), "release": e.release, "previous": e.previous, "introduced_by": rv(e.commit)}
+            "changes": [{**e.change.to_dict(), "release": e.release, "previous": e.previous,
+                         "last_compatible": e.previous if e.change.level == "breaking" else None, "introduced_by": rv(e.commit)}
                         for e in events]}
 
 

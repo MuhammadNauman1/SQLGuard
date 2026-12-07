@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.0
+- **End-to-end enterprise demo** (`examples/enterprise-demo/`): Contoso Retail with 3 schemas, 13 stored procedures, 2 views, a C# API (EF Core + Dapper + ADO.NET), Node.js storefront, Java fulfillment service and Python billing worker; a rebuilt git history (v1.0-v2.2, six authors, merged feature branch, three historical breaking changes); a pull request with intentional breaking changes, a waiver and a backfill bug; `run_demo.py` produces all seven step reports in `output/`.
+- Dependency graph: impact of column-level changes only follows code that uses the changed columns; change scripts (`scan_paths`) are not drawn as callers; wider nodes.
+- Contract history: "last compatible" release for every breaking change; the unreleased head is labelled with its branch name.
+- CI gate: `scan_paths` scans migration folders that are not part of the contract.
+- Migration plan: several files per plan (migration + changed procedures), each step shows `file:line`.
+- Fixed: Maven services named after the parent POM; prose and URL strings (`"/api/orders"`) reported as possible references; Dapper parameters built before the call (`DynamicParameters`) not recognised.
+- 158 tests.
+
 ## 0.4.0
 - **Visual dependency graph** (`dependency_graph.py`): services -> application files -> procedures/views/functions -> tables with reads/writes/calls/fk edges; self-contained interactive HTML (search, click-to-trace, evidence tooltips, light/dark), Mermaid, Graphviz DOT and JSON; `--base`/`--changed-sql` highlight breaking or risky changes and everything that depends on them; services from project files or `sqlguard.json`.
 - **Breaking-change CI gate** (`ci_gate.py`, `action.yml`): contract diff against the merge base plus caller checks; fails only on configured, confirmed violations; per-rule and per-level actions; waivers require a reason and expiry; Markdown job summary and inline GitHub annotations; reusable composite GitHub Action and example workflow/config.

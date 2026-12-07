@@ -41,9 +41,15 @@ A real run on the sample app bundled with this repo. Nothing was edited except l
 
 To reproduce it, run `python docs/demo/render_demo.py --print`. Without `--print` it also regenerates the GIF (requires Pillow).
 
+### Full end-to-end demo: Contoso Retail
+
+[`examples/enterprise-demo/`](examples/enterprise-demo/) is a realistic platform: a SQL Server database (3 schemas, 13 stored procedures), a C# API (EF Core and Dapper), a Node.js storefront, a Java fulfilment service and a Python billing worker. It comes with five releases of git history by six developers and a pull request containing intentional breaking changes. A single command, `python examples/enterprise-demo/run_demo.py`, takes it through all seven steps: the change, its callers, the dependency graph, compatibility, the CI gate (**blocked: 15 errors, 1 waived**), contract history (last compatible release **v2.2**) and the migration and rollback plan. [Read the walkthrough →](examples/enterprise-demo/README.md)
+
+<p align="center"><a href="examples/enterprise-demo/README.md"><img src="examples/enterprise-demo/output/03-dependency-graph.png" alt="Contoso Retail dependency graph: four services, 13 procedures and 8 tables, with the pull request's changed objects in red and impacted callers highlighted" width="820"></a></p>
+
 ## Contents
 
-- [See it in action](#see-it-in-action)
+- [See it in action](#see-it-in-action) · [End-to-end demo](#full-end-to-end-demo-contoso-retail)
 - [Why](#why)
 - [Features](#features)
 - [Quick start](#quick-start)
@@ -294,7 +300,8 @@ jobs:
 ```jsonc
 // sqlguard.json (every key is optional)
 {
-  "schema": ["db/schema", "db/procedures", "db/migrations"],
+  "schema": ["db/schema", "db/procedures"],
+  "scan_paths": ["db/migrations"],          // change scripts: scanned, not part of the contract
   "levels": { "breaking": "error", "risky": "warn", "safe": "off" },
   "rules": { "param-type-widened": "error", "scan.destructive-ddl": "error" },
   "require_confirmed": true,
@@ -428,9 +435,12 @@ Deeper guidance lives in [`references/`](skills/sql-change-guardian/references/)
 │   ├── fixtures/app/                  # sample C#, Java, MyBatis, Node, Prisma, Python, SQL callers
 │   ├── fixtures/sqlserver/            # procedure versions, schema snapshots, migration
 │   ├── history_repo.py                # builds a multi-author git history with a merged feature branch
-│   └── test_*.py                      # 148 unit, golden, git and CLI tests
+│   └── test_*.py                      # 158 unit, golden, git, end-to-end and CLI tests
 ├── docs/demo/                         # demo scenario, GIF, screenshots and the script that renders them
-├── examples/                          # worked scenarios, sqlguard.json, GitHub Actions workflow
+├── examples/
+│   ├── enterprise-demo/               # Contoso Retail: 4 services, 13 procedures, release history, breaking PR, run_demo.py
+│   ├── github-actions/                # workflow using the CI gate
+│   └── sqlguard.json                  # annotated gate configuration
 ├── action.yml                         # reusable GitHub Action for the CI gate
 └── .github/workflows/tests.yml        # CI: Python 3.9 / 3.11 / 3.13 + optional tools job
 ```
