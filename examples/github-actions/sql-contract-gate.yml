@@ -22,6 +22,6 @@ jobs:
         with:
           fetch-depth: 0  # the gate compares against the merge base with the target branch
 
-      - uses: MuhammadNauman1/SQLGuard@main  # pin to a release tag or commit SHA in production
+      - uses: MuhammadNauman1/SQLGuard@v0.4.0  # or a full commit SHA for maximum supply-chain safety
         with:
           config: sqlguard.json

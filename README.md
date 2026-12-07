@@ -288,7 +288,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with: { fetch-depth: 0 }
-      - uses: MuhammadNauman1/SQLGuard@main   # pin a tag or commit SHA in production
+      - uses: MuhammadNauman1/SQLGuard@v0.4.0
 ```
 
 ```jsonc
